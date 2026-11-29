@@ -20,7 +20,7 @@ import {
   BarChart3, Truck, Lock, ChevronDown, ChevronRight, ClipboardList, Printer, Settings2, Store,
   Zap, ChevronLeft, ShieldAlert, Smartphone, Activity, Building2, Clock, ScanBarcode, CheckSquare,
   Receipt, Calendar, ClipboardCheck, TrendingUp, Sparkles, MessageCircle, Send, AlertCircle, Search,
-  UtensilsCrossed, ShoppingBag, Tag, UserCog, Landmark, Scale, Bike, CreditCard, Wallet, CalendarClock, Coins, FileCheck
+  UtensilsCrossed, ShoppingBag, Tag, UserCog, Landmark, Scale, Bike, CreditCard, Wallet, CalendarClock, Coins, FileCheck, Megaphone
 } from 'lucide-react';
 
 // ─── Símbolo Reddu (três pontos conectados) ─────────────────────────────────
@@ -483,6 +483,7 @@ export default function DashboardLayout({ children }) {
       items: [
         { name: 'Conversas', href: '/dashboard/whatsapp/conversas', icon: MessageCircle },
         { name: 'Disparo em Massa', href: '/dashboard/whatsapp/disparos', icon: Send },
+        { name: 'Prospecção (Comercial)', href: '/dashboard/prospeccao', icon: Megaphone },
         { name: 'Relatório', href: '/dashboard/whatsapp/relatorio', icon: BarChart3 },
         { name: 'Clientes', href: '/dashboard/whatsapp/clientes', icon: Users },
         { name: 'Configuração', href: '/dashboard/whatsapp/configuracao', icon: MessageCircle },

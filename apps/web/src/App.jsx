@@ -88,6 +88,8 @@ import CardapioEstoquePage from './pages/CardapioEstoquePage';
 import NotasFiscaisPage from './pages/NotasFiscaisPage';
 import NotasCompraPage from './pages/NotasCompraPage';
 import CobrancasPage from './pages/CobrancasPage';
+import ProspeccaoPage from './pages/ProspeccaoPage';
+import ProspeccaoConfigPage from './pages/ProspeccaoConfigPage';
 import CardapioItensPage from './pages/CardapioItensPage';
 import CardapioPublicoPage from './pages/CardapioPublicoPage';
 import RedefinirSenhaPage from './pages/RedefinirSenhaPage';
@@ -222,6 +224,8 @@ function App() {
             <Route path="/dashboard/notas-fiscais" element={<ProtectedRoute><NotasFiscaisPage /></ProtectedRoute>} />
             <Route path="/dashboard/notas-compra" element={<ProtectedRoute><NotasCompraPage /></ProtectedRoute>} />
             <Route path="/dashboard/cobrancas" element={<ProtectedRoute><CobrancasPage key="cobrancas" /></ProtectedRoute>} />
+            <Route path="/dashboard/prospeccao" element={<ProtectedRoute><ProspeccaoPage /></ProtectedRoute>} />
+            <Route path="/dashboard/prospeccao/configuracao" element={<ProtectedRoute><ProspeccaoConfigPage /></ProtectedRoute>} />
             <Route path="/dashboard/clientes-fiscais" element={<ProtectedRoute><CobrancasPage key="clientes" abaInicial="clientes" /></ProtectedRoute>} />
 
             {/* Rotas do módulo WhatsApp (Evolution API) */}
