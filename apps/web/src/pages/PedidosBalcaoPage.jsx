@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Helmet } from 'react-helmet';
 import { Link } from 'react-router-dom';
+import { lerRascunho, montarCartDoRascunho } from '@/utils/rascunhoBalcao';
 import {
   Search, Plus, Minus, Trash2, Loader2, ImageOff, MapPin, Wallet, FileText, CalendarClock,
   MessageSquare, CheckCircle2, Store, Bike, ShoppingBag, UserRound, Tag,
@@ -96,6 +97,8 @@ export default function PedidosBalcaoPage() {
   const [dataAgendamento, setDataAgendamento] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [ultimoPedido, setUltimoPedido] = useState(null);
+  const [rascunhoInfo, setRascunhoInfo] = useState(null); // { contato, pendencias, naoAdicionados }
+  const rascunhoAplicado = useRef(false);
 
   // dialogs
   const [dlg, setDlg] = useState(null); // 'entrega' | 'pagamento' | 'cpf' | 'agendar' | 'obs' | 'ajuste'
@@ -448,6 +451,27 @@ export default function PedidosBalcaoPage() {
   };
   const selecionarCliente = (c) => { setClienteReconhecido(c); preencherCliente(c, false); };
 
+  // Rascunho vindo da tela de Conversas ("Montar pedido"): preenche o formulário para a atendente conferir.
+  // Só preenche; quem gera o pedido é ela, no botão de sempre.
+  useEffect(() => {
+    if (carregando || rascunhoAplicado.current || itensBrutos.length === 0) return;
+    rascunhoAplicado.current = true;
+    const salvo = lerRascunho();
+    if (!salvo) return;
+    const d = salvo.rascunho;
+    const { cart: linhas, naoAdicionados } = montarCartDoRascunho(d, { itensBrutos, saboresPorItem, gruposPorItem });
+    setCart(linhas);
+    const telefone = soDigitos(salvo.telefone);
+    const nome = (salvo.nome_cadastrado || d.cliente_nome || '').trim();
+    setForm((f) => ({ ...f, nome, telefone, observacao: d.observacao || '' }));
+    if (d.entrega) setEntrega((e) => ({ ...e, tipo: d.entrega, rua: d.entrega === 'entrega' ? (d.rua || '') : '', numero: d.numero || '', complemento: d.complemento || '' }));
+    if (d.pagamento) setPagamento({ tipo: d.pagamento, troco: d.troco_para ? String(d.troco_para).replace('.', ',') : '' });
+    if (d.data_hora) setDataAgendamento(d.data_hora);
+    if (telefone) buscarClientes(telefone, nome);
+    setRascunhoInfo({ contato: salvo.contato || nome || 'cliente', pendencias: d.pendencias || [], naoAdicionados, naoEncontrados: d.nao_encontrados || [] });
+    if (d.entrega === 'entrega' && d.rua) setDlg('entrega'); // falta só calcular a taxa
+  }, [carregando, itensBrutos, saboresPorItem, gruposPorItem, buscarClientes]);
+
   // ------------------------------------------------------------------ envio
   const limparTudo = () => {
     setCart([]);
@@ -699,6 +723,26 @@ export default function PedidosBalcaoPage() {
             </div>
 
             <div className="flex-1 overflow-y-auto px-3 py-2">
+              {rascunhoInfo && (
+                <div className="mb-2 rounded border border-sky-200 bg-sky-50 text-sky-900 px-3 py-2 text-xs space-y-1" data-testid="banner-rascunho">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-semibold">Pedido montado da conversa com {rascunhoInfo.contato}. Confira tudo antes de gerar.</p>
+                    <button type="button" className="text-sky-700 underline shrink-0" onClick={() => setRascunhoInfo(null)}>Dispensar</button>
+                  </div>
+                  {rascunhoInfo.naoAdicionados.length > 0 && (
+                    <div data-testid="rascunho-nao-adicionados"><p className="font-semibold">Não entraram sozinhos (adicione pelo cardápio):</p>
+                      <ul className="list-disc pl-4">{rascunhoInfo.naoAdicionados.map((n, i) => <li key={i}>{n.texto}: {n.motivo}</li>)}</ul></div>
+                  )}
+                  {rascunhoInfo.naoEncontrados.length > 0 && (
+                    <div><p className="font-semibold">Não achei no cardápio:</p>
+                      <ul className="list-disc pl-4">{rascunhoInfo.naoEncontrados.map((n, i) => <li key={i}>{n.quantidade > 0 ? `${n.quantidade}× ` : ''}“{n.texto}”</li>)}</ul></div>
+                  )}
+                  {rascunhoInfo.pendencias.length > 0 && (
+                    <div><p className="font-semibold">Confirme com o cliente:</p>
+                      <ul className="list-disc pl-4">{rascunhoInfo.pendencias.map((p, i) => <li key={i}>{p}</li>)}</ul></div>
+                  )}
+                </div>
+              )}
               {ultimoPedido && (
                 <div className="mb-2 rounded border border-emerald-200 bg-emerald-50 text-emerald-800 px-3 py-2 text-sm flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />

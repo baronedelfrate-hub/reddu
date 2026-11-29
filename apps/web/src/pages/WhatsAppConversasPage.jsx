@@ -62,6 +62,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import AvatarContato from '@/components/whatsapp/AvatarContato';
+import MontarPedidoConversa from '@/components/whatsapp/MontarPedidoConversa';
 import { nomeConversa, formatarTelefone, rotuloDia, normalizarNumeroBR, formatarSoHora } from '@/components/whatsapp/utils';
 import { invocarFuncao } from '@/lib/invocarFuncao';
 
@@ -1007,6 +1008,7 @@ export default function WhatsAppConversasPage() {
                         <p className="font-medium text-gray-900 truncate">{nomeConversa(conversaAtual)}</p>
                         <p className="text-xs text-gray-500">{formatarTelefone(conversaAtual.telefone_jid)}</p>
                       </div>
+                      <MontarPedidoConversa conversaId={conversaAtual.id} nomeContato={nomeConversa(conversaAtual)} />
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button className="text-gray-400 hover:text-gray-700 p-1" title="Mais ações">
