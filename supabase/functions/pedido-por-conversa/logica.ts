@@ -66,7 +66,7 @@ ${catalogoTexto}
 
 REGRAS
 - Some tudo que o cliente pediu ao longo da conversa; ignore o que foi desistido ou corrigido ("na verdade, só 50").
-- Mapeie cada pedido a UM item do cardápio pelo id. Se o nome for ambíguo (mais de um item serve) ou não existir, NÃO escolha: ponha em "nao_encontrados" com o texto do cliente e a quantidade, e explique em "pendencias".
+- Mapeie cada pedido a UM item do cardápio pelo id. Se o nome for ambíguo (mais de um item serve) ou não existir, NÃO escolha: põe em "nao_encontrados" com o texto do cliente e a quantidade, e explique em "pendencias".
 - Para itens COMBO de sabores, distribua as quantidades pelos sabores do item (use os ids de sabores listados). A soma dos sabores deve obedecer à regra do item; se o cliente não deu os sabores ou a soma não bate, não invente: use "pendencias".
 - "quantidade" de um COMBO é sempre 1 (um combo montado com os sabores); de item simples é a quantidade pedida.
 - Entrega ou retirada: só preencha se o cliente disse. Endereço: só o que o cliente escreveu (rua com bairro/cidade se citou, número, complemento); nunca invente. Se disse "o mesmo endereço" e há endereço anterior abaixo, use-o.
