@@ -70,7 +70,7 @@ REGRAS
 - Para itens COMBO de sabores, distribua as quantidades pelos sabores do item (use os ids de sabores listados). A soma dos sabores deve obedecer à regra do item; se o cliente não deu os sabores ou a soma não bate, não invente: use "pendencias".
 - "quantidade" de um COMBO é sempre 1 (um combo montado com os sabores); de item simples é a quantidade pedida.
 - Entrega ou retirada: só preencha se o cliente disse. Endereço: só o que o cliente escreveu (rua com bairro/cidade se citou, número, complemento); nunca invente. Se disse "o mesmo endereço" e há endereço anterior abaixo, use-o.
-- Data e hora: converta "amanhã 15h", "sábado às 10" etc. para o formato AAAA-MM-DDTHH:MM (horário de Brasília), sempre no futuro. Sem data clara, null.
+- Data e hora: converta "amanhã 15h", "sábado às 10" etc. para o formato AAAA-MM-DDTHH:MM (horário de Brasília), sempre no futuro. Sem data clara, null. Se o cliente disse que quer para agora/hoje/o quanto antes, sem data marcada, use "para_agora": true (senão false).
 - Pagamento: "dinheiro", "cartao" ou "pix" só se o cliente disse; troco_para só se pediu troco. Nunca invente.
 - Preço, desconto, frete: ignore, o sistema calcula. Não prometa nada.
 - Se houver áudio ou imagem sem texto, não dá para saber o conteúdo: diga em "pendencias".
@@ -78,7 +78,7 @@ REGRAS
 ${dicas.nomeCadastrado ? `\nCliente já cadastrado: ${dicas.nomeCadastrado}` : ''}${dicas.ultimoEndereco ? `\nÚltimo endereço de entrega dele: ${dicas.ultimoEndereco}` : ''}
 
 Responda SOMENTE com JSON:
-{"itens":[{"item_id":"...","quantidade":1,"sabores":[{"opcao_id":"...","quantidade":25}]}],"nao_encontrados":[{"texto":"...","quantidade":50}],"cliente_nome":"..."|null,"entrega":"entrega"|"retirada"|null,"rua":"..."|null,"numero":"..."|null,"complemento":"..."|null,"data_hora":"AAAA-MM-DDTHH:MM"|null,"pagamento":"dinheiro"|"cartao"|"pix"|null,"troco_para":número|null,"observacao":"..."|null,"pendencias":["..."]}`;
+{"itens":[{"item_id":"...","quantidade":1,"sabores":[{"opcao_id":"...","quantidade":25}]}],"nao_encontrados":[{"texto":"...","quantidade":50}],"cliente_nome":"..."|null,"entrega":"entrega"|"retirada"|null,"rua":"..."|null,"numero":"..."|null,"complemento":"..."|null,"data_hora":"AAAA-MM-DDTHH:MM"|null,"para_agora":true|false,"pagamento":"dinheiro"|"cartao"|"pix"|null,"troco_para":número|null,"observacao":"..."|null,"pendencias":["..."]}`;
 }
 
 export function extrairJson(texto: string): any | null {
@@ -105,6 +105,8 @@ export type LinhaRascunho = {
   sabores: { opcao_id: string; nome: string; quantidade: number }[];
   ok: boolean; // false = não cumpre a regra do item; vai só para conferência manual
   aviso: string | null;
+  soma?: number; // combo: soma dos sabores entendidos
+  regra?: string | null; // combo: regra do item em palavras ("exatamente 100", "no mínimo 50")
 };
 
 export type Rascunho = {
@@ -116,6 +118,7 @@ export type Rascunho = {
   numero: string | null;
   complemento: string | null;
   data_hora: string | null;
+  para_agora: boolean; // o cliente disse que quer para agora/hoje, sem data marcada
   pagamento: 'dinheiro' | 'cartao' | 'pix' | null;
   troco_para: number | null;
   observacao: string | null;
@@ -140,6 +143,8 @@ export function validarRascunho(bruto: any, catalogo: ItemCatalogo[], agora: Dat
     let ok = true;
     if (qtdBruta > MAX_QTD) { aviso = `Quantidade fora do normal para "${item.nome}"; confira com o cliente.`; ok = false; }
     let sabores: LinhaRascunho['sabores'] = [];
+    let soma: number | undefined;
+    let regra: string | null = null;
 
     if (isCombo) {
       quantidade = 1;
@@ -157,6 +162,8 @@ export function validarRascunho(bruto: any, catalogo: ItemCatalogo[], agora: Dat
       const total = sabores.reduce((s, x) => s + x.quantidade, 0);
       const pede = item.combo_quantidade_total as number;
       const dentro = comboEhMinimo(item) ? total >= pede && total <= comboLimite(item) : total === pede;
+      soma = total;
+      regra = comboEhMinimo(item) ? `no mínimo ${pede}` : `exatamente ${pede}`;
       if (!dentro) {
         ok = false;
         aviso = `Os sabores somam ${total} e o item "${item.nome}" pede ${comboEhMinimo(item) ? `no mínimo ${pede}` : `exatamente ${pede}`}. Ajuste no Pedidos Balcão.`;
@@ -165,7 +172,7 @@ export function validarRascunho(bruto: any, catalogo: ItemCatalogo[], agora: Dat
       aviso = `O máximo por pedido de "${item.nome}" é ${item.quantidade_maxima}; ajustado de ${quantidade}.`;
       quantidade = item.quantidade_maxima;
     }
-    itens.push({ item_id: item.id, nome: item.nome, preco: item.preco, quantidade, sabores, ok, aviso });
+    itens.push({ item_id: item.id, nome: item.nome, preco: item.preco, quantidade, sabores, ok, aviso, soma, regra });
   }
 
   const naoEncontrados = (Array.isArray(bruto?.nao_encontrados) ? bruto.nao_encontrados : []).slice(0, 20)
@@ -196,7 +203,7 @@ export function validarRascunho(bruto: any, catalogo: ItemCatalogo[], agora: Dat
     cliente_nome: txt(bruto?.cliente_nome, 120),
     entrega,
     rua: txt(bruto?.rua, 160), numero: txt(bruto?.numero, 20), complemento: txt(bruto?.complemento, 80),
-    data_hora: dataHora, pagamento,
+    data_hora: dataHora, para_agora: bruto?.para_agora === true, pagamento,
     troco_para: pagamento === 'dinheiro' && Number.isFinite(troco) && troco > 0 && troco < 100000 ? Math.round(troco * 100) / 100 : null,
     observacao: txt(bruto?.observacao, 500),
     pendencias,

@@ -106,6 +106,24 @@ async function pedirAtendente(
     .eq('telefone_jid', telefoneJid);
 }
 
+// Etapa 2 do pedido pelo WhatsApp: a função decide sozinha se age (flag da loja, atendente solicitado e sem humano).
+// Qualquer falha aqui é engolida: o cliente continua com o fluxo de sempre (equipe atende).
+async function tentarPedidoPeloRobo(empresaId: string, telefoneJid: string, textoRecebido: string) {
+  try {
+    const chave = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const resp = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/pedido-por-conversa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chave}`, apikey: chave },
+      body: JSON.stringify({ action: 'bot', empresa_id: empresaId, telefone_jid: telefoneJid, texto_recebido: textoRecebido || '' }),
+      signal: AbortSignal.timeout(60000),
+    });
+    return resp.ok ? await resp.json().catch(() => null) : null;
+  } catch (e) {
+    console.error('[cardapio-whatsapp-bot] erro no pedido pelo robô:', e);
+    return null;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -165,6 +183,15 @@ Deno.serve(async (req) => {
 
     if (conversaAtual?.bot_retorno_em && new Date(conversaAtual.bot_retorno_em).getTime() > Date.now()) {
       return jsonResponse({ ok: true, skipped: 'aguardando prazo pra o robô voltar' });
+    }
+
+    // Cliente chamou atendente e ainda ninguém respondeu: se a loja ligou "pedido pelo WhatsApp (robô)", ele tenta
+    // montar o pedido (pergunta o que faltar e cria pendente). Se não fizer nada, segue como sempre: bot pausado.
+    if (bot_pausado_atual) {
+      const resultadoPedido = await tentarPedidoPeloRobo(empresa_id, telefone_jid, texto_recebido);
+      if (resultadoPedido?.acao && resultadoPedido.acao !== 'nada') {
+        return jsonResponse({ ok: true, acao: `pedido_robo_${resultadoPedido.acao}` });
+      }
     }
 
     // Já está com atendente humano: confere se já passou do prazo configurado

@@ -32,6 +32,7 @@ export default function CardapioWhatsappPage() {
   const [mensagemBoasVindas, setMensagemBoasVindas] = useState('');
   const [mensagemAtendente, setMensagemAtendente] = useState('');
   const [iaAtiva, setIaAtiva] = useState(false);
+  const [pedidoIaAtivo, setPedidoIaAtivo] = useState(false);
   const [iaOrientacoes, setIaOrientacoes] = useState('');
   const [iaLimiteDia, setIaLimiteDia] = useState('');
   const [msgRecebido, setMsgRecebido] = useState('');
@@ -87,6 +88,7 @@ export default function CardapioWhatsappPage() {
       setMensagemBoasVindas(c.whatsapp_mensagem_boas_vindas || '');
       setMensagemAtendente(c.whatsapp_mensagem_atendente || '');
       setIaAtiva(!!c.whatsapp_ia_ativa);
+      setPedidoIaAtivo(!!c.whatsapp_pedido_ia_ativo);
       setIaOrientacoes(c.whatsapp_ia_orientacoes || '');
       setIaLimiteDia(c.whatsapp_ia_limite_dia != null ? String(c.whatsapp_ia_limite_dia) : '');
       setMsgRecebido(c.whatsapp_msg_recebido || '');
@@ -142,6 +144,7 @@ export default function CardapioWhatsappPage() {
         whatsapp_mensagem_boas_vindas: mensagemBoasVindas.trim() || null,
         whatsapp_mensagem_atendente: mensagemAtendente.trim() || null,
         whatsapp_ia_ativa: iaAtiva,
+        whatsapp_pedido_ia_ativo: pedidoIaAtivo,
         whatsapp_ia_orientacoes: iaOrientacoes.trim() || null,
         whatsapp_ia_limite_dia: iaLimiteDia !== '' ? Math.max(1, parseInt(iaLimiteDia, 10) || 20) : null,
         whatsapp_msg_recebido: msgRecebido.trim() || null,
@@ -389,6 +392,16 @@ export default function CardapioWhatsappPage() {
                   </div>
                 </>
               )}
+            </div>
+          )}
+
+          {whatsappBotAtivo && (
+            <div className="flex items-center justify-between border rounded-lg p-3" data-testid="card-pedido-ia">
+              <div className="pr-3">
+                <Label className="text-gray-900">Pedido pelo WhatsApp (robô)</Label>
+                <p className="text-xs text-gray-400">Quando o cliente digita "atendente" e começa a mandar o pedido (por exemplo "50 bolinha e 50 coxinha"), o robô pergunta o que faltar (entrega ou retirada, endereço, pagamento, data) e cria o pedido como <strong>pendente</strong> em Pedidos do Cardápio. Ele nunca aceita o pedido: a equipe confere e aceita. Para assim que alguém da equipe responder na conversa. Desconto e condição especial continuam com a equipe.</p>
+              </div>
+              <Switch checked={pedidoIaAtivo} onCheckedChange={setPedidoIaAtivo} aria-label="Pedido pelo WhatsApp (robô)" />
             </div>
           )}
 
