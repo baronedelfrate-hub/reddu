@@ -5,11 +5,12 @@ import { supabase } from '@/lib/customSupabaseClient';
 import DashboardLayout from '@/components/DashboardLayout';
 import EnvioEscritorioNotas from '@/components/EnvioEscritorioNotas';
 import { useToast } from '@/hooks/use-toast';
+import { fiscalService } from '@/services/fiscalService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Loader2, FileCheck, Search, Download, Copy, ExternalLink, AlertTriangle, RefreshCw, FileCode, Archive, Wrench, Ban } from 'lucide-react';
+import { Loader2, FileCheck, Search, Download, Copy, ExternalLink, AlertTriangle, RefreshCw, FileCode, Archive, Wrench, Ban, RotateCcw } from 'lucide-react';
 
 // Consulta das notas fiscais emitidas (e das que deram erro), reunindo todas as origens:
 // vendas (PDV, balcão, cardápio...), Faturamento de Reabastecimento e Pedido Consignado.
@@ -87,6 +88,7 @@ const agruparPorChave = (linhas) => {
 
 export default function NotasFiscaisPage() {
   const { empresaId, isAdmin } = useAuth();
+  const [reemitindoId, setReemitindoId] = useState(null);
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -183,6 +185,26 @@ export default function NotasFiscaisPage() {
       erros: filtradas.filter((n) => n.status === 'erro').length,
     };
   }, [filtradas]);
+
+  // Nota com erro de uma venda: tenta emitir de novo (a referência é a mesma venda, então não duplica).
+  const reemitir = async (n) => {
+    if (reemitindoId) return;
+    if (!window.confirm(`Emitir a nota de novo para ${n.descricao} (${fmtMoeda(n.valor)})?\n\nSe o problema já foi corrigido (por exemplo, a Inscrição Estadual do cliente), a nota sai agora.`)) return;
+    setReemitindoId(n.id);
+    try {
+      const r = await fiscalService.reemitirDaVenda(n.fonteId, empresaId);
+      if (r?.success) {
+        toast({ title: r.modelo === '55' ? 'NF-e emitida' : 'Nota emitida', description: `${n.descricao} — ${fmtMoeda(n.valor)}`, className: 'bg-emerald-600 text-white border-none' });
+      } else if (r?.pendente) {
+        toast({ title: 'Nota em processamento', description: 'A SEFAZ ainda não respondeu. Aguarde um pouco e clique em Atualizar ou em Emitir de novo: o sistema consulta a nota, sem duplicar.' });
+      } else {
+        toast({ title: 'Não foi possível emitir a nota', description: r?.erro || 'Tente novamente em instantes.', variant: 'destructive' });
+      }
+    } finally {
+      setReemitindoId(null);
+      await carregar();
+    }
+  };
 
   const confirmarCancelamento = async () => {
     const { nota, justificativa } = cancelando;
@@ -433,7 +455,14 @@ export default function NotasFiscaisPage() {
                       ) : n.status === 'cancelado' ? (
                         <span className="text-xs text-gray-500 max-w-[260px] inline-block truncate align-middle" title={n.erro || ''}>{n.erro || 'Nota cancelada'}</span>
                       ) : (
-                        <span className="text-xs text-red-600 max-w-[260px] inline-block truncate align-middle" title={n.erro || ''}>{n.erro || 'Erro na emissão'}</span>
+                        <div className="inline-flex items-center gap-2 justify-end">
+                          <span className="text-xs text-red-600 max-w-[260px] inline-block truncate align-middle" title={n.erro || ''}>{n.erro || 'Erro na emissão'}</span>
+                          {n.fonte === 'vendas' && (
+                            <Button size="sm" variant="outline" className="h-8 gap-1 shrink-0" onClick={() => reemitir(n)} disabled={!!reemitindoId} data-testid="btn-reemitir" aria-label="Emitir a nota de novo">
+                              {reemitindoId === n.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Emitir de novo
+                            </Button>
+                          )}
+                        </div>
                       )}
                     </td>
                   </tr>
