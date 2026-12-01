@@ -265,6 +265,68 @@ const totalVenda = Math.round((valorTotalProdutos - descontoValor) * 100) / 100;
   },
 
   /**
+   * Emite de novo a nota de uma venda que já existe e ficou com erro (rejeição da SEFAZ, falta de dados, etc.).
+   * Remonta a venda a partir do que está gravado (itens da venda, pagamento, CPF/CNPJ) e usa o mesmo fluxo de
+   * emissão: CPF ou sem documento sai NFC-e; CNPJ sai NF-e. A nota nunca é duplicada: a referência é a mesma venda.
+   */
+  async reemitirDaVenda(vendaId, empresaId) {
+    try {
+      const { data: venda, error } = await supabase.from('vendas').select('*').eq('id', vendaId).eq('empresa_id', empresaId).maybeSingle();
+      if (error || !venda) return { success: false, erro: 'Venda não encontrada.' };
+      if (venda.status_fiscal === 'emitido') return { success: false, erro: 'Esta venda já tem nota emitida.' };
+      if (venda.status_fiscal === 'cancelado') return { success: false, erro: 'A nota desta venda foi cancelada. Não dá para emitir de novo por aqui.' };
+
+      const { data: movs, error: movsError } = await supabase
+        .from('movimentacoes')
+        .select('produto_id, quantidade, valor_unitario, subtotal, tipo_item, taxa_motoboy, produtos(nome, ncm, cfop_padrao, barcode, origem_produto)')
+        .eq('venda_id', vendaId).eq('empresa_id', empresaId).ilike('tipo', 'venda%');
+      if (movsError) return { success: false, erro: `Não consegui ler os itens da venda: ${movsError.message}` };
+
+      // Mesmo produto e mesmo preço viram uma linha só (a venda pode ter vindo de vários lotes).
+      const porLinha = new Map();
+      let taxa = 0;
+      for (const m of movs || []) {
+        taxa = Math.max(taxa, Number(m.taxa_motoboy || 0));
+        if (m.tipo_item && m.tipo_item !== 'NORMAL') continue;
+        const qtd = Number(m.quantidade || 0);
+        if (!m.produto_id || qtd <= 0) continue;
+        const preco = Number(m.valor_unitario) > 0 ? Number(m.valor_unitario) : (Number(m.subtotal || 0) / qtd);
+        const chave = `${m.produto_id}|${preco.toFixed(4)}`;
+        const atual = porLinha.get(chave);
+        if (atual) atual.quantidade += qtd;
+        else {
+          porLinha.set(chave, {
+            produto_id: m.produto_id, produto_nome: m.produtos?.nome, nome: m.produtos?.nome, ncm: m.produtos?.ncm,
+            cfop_padrao: m.produtos?.cfop_padrao, barcode: m.produtos?.barcode, origem_produto: m.produtos?.origem_produto,
+            quantidade: qtd, preco, tipo_item: 'NORMAL',
+          });
+        }
+      }
+      const items = [...porLinha.values()];
+      if (items.length === 0) return { success: false, erro: 'Não encontrei os itens desta venda para emitir a nota.' };
+
+      const totalItens = items.reduce((t, i) => t + Math.round(i.quantidade * i.preco * 100) / 100, 0);
+      const totalVenda = Number(venda.total_final || 0);
+      const desconto = Math.max(0, Math.round((totalItens + taxa - totalVenda) * 100) / 100);
+
+      return await this.emitirNFCe({
+        id: venda.id,
+        cliente_referencia: venda.cliente_referencia,
+        items,
+        total_final: totalVenda,
+        taxa_motoboy: taxa,
+        desconto,
+        forma_pagamento: venda.forma_pagamento || 'dinheiro',
+        forma_pagamento_detalhes: venda.forma_pagamento_detalhes || null,
+        cpf_cliente: venda.cpf_cliente || null,
+        data_venda: new Date().toISOString(), // a nota sai com a data de agora (a SEFAZ recusa data muito antiga)
+      }, empresaId);
+    } catch (err) {
+      return { success: false, erro: err.message || 'Falha ao emitir de novo.' };
+    }
+  },
+
+  /**
    * Logs emission attempts for debugging
    */
   logEmissaoNFCe(venda_id, status, detalhes) {
