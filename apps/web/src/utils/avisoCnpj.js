@@ -19,7 +19,7 @@ export async function avisarCnpjSemCadastro(documento, empresaId) {
     if (!data) {
       toast({
         title: 'NF-e para CNPJ sem cadastro',
-        description: 'Este CNPJ não está cadastrado. A NF-e será emitida só com o nome informado e sem endereço, e a SEFAZ pode rejeitar. Para sair completa, cadastre o cliente em Fiscal > Cobranças.',
+        description: 'Este CNPJ não está cadastrado. A NF-e será emitida só com o nome informado, sem endereço e como não contribuinte de ICMS; se o cliente tiver Inscrição Estadual, a SEFAZ recusa. Para sair completa, cadastre o cliente (com a IE, se tiver) em Fiscal > Clientes Fiscais.',
         duration: 15000,
       });
     } else if (!(data.logradouro && data.numero && data.bairro && data.municipio && data.uf)) {

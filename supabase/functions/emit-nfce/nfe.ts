@@ -12,6 +12,8 @@ export interface ClienteDestinatario {
   bairro?: string | null;
   municipio?: string | null;
   uf?: string | null;
+  inscricao_estadual?: string | null; // contribuinte de ICMS: IE do cliente
+  ie_isento?: boolean | null; // contribuinte isento de IE
 }
 
 export function ehDestinatarioCnpj(payload: any): boolean {
@@ -44,8 +46,17 @@ export function converterParaNFe(payload: any, cliente?: ClienteDestinatario | n
   nfe.data_entrada_saida = payload.data_emissao;
   nfe.cnpj_destinatario = cnpj;
   nfe.nome_destinatario = nome;
-  // 9 = não contribuinte. Se o cliente for contribuinte de ICMS a SEFAZ rejeita e a mensagem aparece na tela.
-  nfe.indicador_inscricao_estadual_destinatario = '9';
+  // indicador da IE do destinatário: 1 = contribuinte de ICMS (com IE), 2 = contribuinte isento, 9 = não contribuinte.
+  // Cliente contribuinte tratado como "9" é rejeitado pela SEFAZ (rejeição 232), então a IE vem do cadastro do cliente.
+  const ie = String(cliente?.inscricao_estadual ?? '').replace(/\D/g, '');
+  if (ie.length >= 2 && ie.length <= 14) {
+    nfe.indicador_inscricao_estadual_destinatario = '1';
+    nfe.inscricao_estadual_destinatario = ie;
+  } else if (cliente?.ie_isento) {
+    nfe.indicador_inscricao_estadual_destinatario = '2';
+  } else {
+    nfe.indicador_inscricao_estadual_destinatario = '9';
+  }
   nfe.consumidor_final = '1';
   nfe.presenca_comprador = payload.presenca_comprador ?? '1';
 
@@ -73,6 +84,12 @@ export type ResultadoNFe =
   | { tipo: 'processando' }
   | { tipo: 'erro'; mensagem: string };
 
+// Rejeições que a equipe consegue resolver sozinha: a mensagem diz o que fazer.
+const ORIENTACAO_SEFAZ: Record<string, string> = {
+  '232': 'O cliente é contribuinte de ICMS e a Inscrição Estadual (IE) dele não foi informada. Cadastre a IE em Fiscal > Clientes Fiscais (ou marque "isento", se for o caso) e emita de novo.',
+  '539': 'Esse número de NF-e já foi usado. Ajuste o "Próximo número" da NF-e no painel da Focus.',
+};
+
 export function interpretarRespostaNFe(status: number, r: any, origin: string, ref: string): ResultadoNFe {
   const st = r?.status;
   if (st === 'autorizado') {
@@ -86,8 +103,9 @@ export function interpretarRespostaNFe(status: number, r: any, origin: string, r
   }
   if (st === 'processando_autorizacao') return { tipo: 'processando' };
   if (STATUS_REJEITADA.includes(st) || status >= 400 || r?.erros || r?.codigo) {
+    const dica = ORIENTACAO_SEFAZ[String(r?.status_sefaz ?? '')];
     const msg = r?.mensagem_sefaz
-      ? `Rejeição SEFAZ${r.status_sefaz ? ` ${r.status_sefaz}` : ''}: ${r.mensagem_sefaz}`
+      ? `Rejeição SEFAZ${r.status_sefaz ? ` ${r.status_sefaz}` : ''}: ${r.mensagem_sefaz}.${dica ? ` ${dica}` : ''}`
       : (r?.mensagem || JSON.stringify(r?.erros || r || 'Erro na API Focus NFe'));
     return { tipo: 'erro', mensagem: msg };
   }
@@ -131,7 +149,7 @@ export async function emitirNFe(opts: {
     atual = interpretarRespostaNFe(resp.status, j, origin, opts.ref);
   }
 
-  const max = opts.tentativas ?? 8;
+  const max = opts.tentativas ?? 14; // ~35 s: a SEFAZ-SP às vezes demora mais que 20 s para responder
   for (let i = 0; i < max && atual.tipo === 'processando'; i++) {
     await espera(2500);
     const c = await consultar();
