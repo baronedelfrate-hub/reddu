@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
       const doc = String(payload.cnpj_destinatario).replace(/\D/g, '');
       const { data: cliente } = await supabaseClient
         .from('clientes_cobranca')
-        .select('razao_social, email, cep, logradouro, numero, complemento, bairro, municipio, uf')
+        .select('razao_social, email, cep, logradouro, numero, complemento, bairro, municipio, uf, inscricao_estadual, ie_isento')
         .eq('empresa_id', empresa_id)
         .eq('documento', doc)
         .maybeSingle();

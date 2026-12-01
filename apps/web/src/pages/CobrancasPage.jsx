@@ -25,7 +25,7 @@ const numero = (v) => { const n = Number(String(v ?? '').replace(/\./g, '').repl
 const numeroSimples = (v) => { const s = String(v ?? '').trim(); const n = s.includes(',') ? numero(s) : Number(s); return Number.isFinite(n) ? n : NaN; };
 
 const FORMAS = [['boleto', 'Boleto'], ['pix', 'Pix'], ['transferencia', 'Transferência'], ['dinheiro', 'Dinheiro'], ['outro', 'Outro']];
-const CLIENTE_VAZIO = { razao_social: '', nome_fantasia: '', documento: '', email: '', telefone: '', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', municipio: '', uf: '', observacao: '' };
+const CLIENTE_VAZIO = { razao_social: '', nome_fantasia: '', documento: '', email: '', telefone: '', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', municipio: '', uf: '', inscricao_estadual: '', ie_isento: false, observacao: '' };
 const COBRANCA_VAZIA = () => ({ cliente_id: '', descricao: '', valor: '', vencimento: somaDias(hojeISO(), 7), numero_documento: '', linha_digitavel: '', url_boleto: '', pix_copia_cola: '', pedido_ref: '', nota_fiscal_ref: '', observacao: '' });
 
 // situação de exibição: aberto/vencida/paga/cancelada
@@ -132,12 +132,15 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
     const f = dlgCliente.form;
     if (!f.razao_social.trim()) { toast({ title: 'Informe a razão social ou o nome', variant: 'destructive' }); return; }
     if (!documentoValido(f.documento)) { toast({ title: 'CPF/CNPJ inválido', description: 'Confira os números digitados.', variant: 'destructive' }); return; }
+    const ieDigitos = soDigitos(f.inscricao_estadual);
+    if (ieDigitos && (ieDigitos.length < 2 || ieDigitos.length > 14)) { toast({ title: 'Inscrição estadual inválida', description: 'Digite só os números da IE (de 2 a 14 dígitos).', variant: 'destructive' }); return; }
     if (f.uf && !/^[A-Za-z]{2}$/.test(f.uf.trim())) { toast({ title: 'UF inválida', description: 'Use 2 letras, por exemplo SP.', variant: 'destructive' }); return; }
     const payload = {
       razao_social: f.razao_social.trim(), nome_fantasia: f.nome_fantasia.trim() || null, documento: soDigitos(f.documento),
       email: f.email.trim() || null, telefone: f.telefone.trim() || null, cep: soDigitos(f.cep) || null, logradouro: f.logradouro.trim() || null,
       numero: f.numero.trim() || null, complemento: f.complemento.trim() || null, bairro: f.bairro.trim() || null, municipio: f.municipio.trim() || null,
-      uf: f.uf.trim() ? f.uf.trim().toUpperCase() : null, observacao: f.observacao.trim() || null, updated_at: new Date().toISOString(),
+      uf: f.uf.trim() ? f.uf.trim().toUpperCase() : null,
+      inscricao_estadual: ieDigitos || null, ie_isento: !ieDigitos && !!f.ie_isento, observacao: f.observacao.trim() || null, updated_at: new Date().toISOString(),
     };
     setSalvando(true);
     try {
@@ -478,6 +481,16 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
                         </Button>
                       )}
                     </div>
+                    {soDigitos(f.documento).length === 14 && (
+                      <div className="rounded-lg border bg-gray-50 p-3 space-y-2" data-testid="bloco-ie">
+                        {campo('Inscrição estadual (IE)', 'cl-ie', f.inscricao_estadual, (v) => { set('inscricao_estadual')(soDigitos(v).slice(0, 14)); if (soDigitos(v)) set('ie_isento')(false); }, { props: { inputMode: 'numeric', placeholder: 'Só se o cliente for contribuinte de ICMS', 'data-testid': 'cli-ie' } })}
+                        <label className="flex items-center gap-2 text-xs text-gray-700">
+                          <input type="checkbox" checked={!!f.ie_isento && !f.inscricao_estadual} disabled={!!f.inscricao_estadual} onChange={(e) => set('ie_isento')(e.target.checked)} data-testid="cli-ie-isento" />
+                          Contribuinte isento de IE
+                        </label>
+                        <p className="text-xs text-gray-500">Para vender com NF-e, a SEFAZ recusa cliente contribuinte de ICMS sem a IE (rejeição 232). Consulte no Sintegra ou peça ao cliente. Se ele não for contribuinte, deixe em branco.</p>
+                      </div>
+                    )}
                     {campo('Razão social ou nome', 'cl-razao', f.razao_social, set('razao_social'), { props: { 'data-testid': 'cli-razao' } })}
                     {campo('Nome fantasia (opcional)', 'cl-fant', f.nome_fantasia, set('nome_fantasia'))}
                     

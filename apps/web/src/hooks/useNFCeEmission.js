@@ -33,6 +33,14 @@ export function useNFCeEmission() {
           description: result.modelo === '55' ? 'Cliente com CNPJ: foi emitida NF-e (modelo 55) com sucesso.' : 'A nota fiscal foi gerada com sucesso.',
           className: 'bg-emerald-600 text-white border-none'
         });
+      } else if (result.pendente) {
+        // A SEFAZ ainda não respondeu: não é erro. Emitir de novo só consulta a nota (não duplica).
+        setStatus('error');
+        setError(result.erro);
+        toast({
+          title: 'NF-e em processamento',
+          description: 'A SEFAZ ainda não respondeu. Aguarde um pouco e emita de novo: o sistema consulta a nota, sem duplicar.',
+        });
       } else {
         setStatus('error');
         setError(result.erro);
