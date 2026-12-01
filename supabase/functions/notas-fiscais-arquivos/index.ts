@@ -11,6 +11,7 @@
 //
 // Ações (body: { action, ... }):
 //   cancelar  { fonte, id, justificativa (15 a 255 caracteres) }  só administrador; cancela na SEFAZ via Focus e marca como 'cancelado' -> { protocolo }
+//   consultar_status { fonte, id }  nota com erro: pergunta à Focus como ela está e sincroniza (autorizada → emitida; rejeitada → mensagem; em processamento → aguarde) -> { status, mensagem }
 //   xml       { fonte: 'vendas'|'reabastecimento'|'consignado', id }          -> { nome, xml }
 //   zip       { de, ate, origem? }  (datas YYYY-MM-DD; origem opcional)       -> { nome, base64, incluidas, falhas }
 //   completar { limite?, ignorar? }  notas emitidas sem chave/link: busca na Focus e grava -> { atualizadas, restantes, falhas }
@@ -126,6 +127,31 @@ async function notaPorId(service: any, empresaId: string, fonte: Fonte, id: stri
     .eq('id', id).eq(`${pedidos}.empresa_id`, empresaId).maybeSingle();
   if (!data || data.status_fiscal !== 'emitido' || !data.nfe_id) throw new ErroHttp(404, 'Nota não encontrada.');
   return { fonte, id, ref: data.nfe_id, chave: data.nfe_chave, descricao: data.locais?.nome || 'Mercado', origem: fonte === 'reabastecimento' ? 'REABASTECIMENTO' : 'CONSIGNADO' };
+}
+
+// Rejeições que a equipe consegue resolver sozinha: a mensagem diz o que fazer.
+const ORIENTACAO_REJEICAO: Record<string, string> = {
+  '232': 'O cliente é contribuinte de ICMS e a Inscrição Estadual (IE) dele não foi informada. Cadastre a IE em Fiscal > Clientes Fiscais (ou marque "isento", se for o caso) e emita de novo.',
+  '539': 'Esse número de NF-e já foi usado. Ajuste o "Próximo número" da NF-e no painel da Focus.',
+};
+
+// Nota ainda não emitida (erro ou pendente), de qualquer origem: referência usada na Focus + documento do destinatário.
+async function notaParaConsulta(service: any, empresaId: string, fonte: Fonte, id: string): Promise<{ id: string; ref: string; doc: string }> {
+  if (fonte === 'vendas') {
+    const { data } = await service.from('vendas').select('id, nfe_id, status_fiscal, cpf_cliente')
+      .eq('empresa_id', empresaId).eq('id', id).maybeSingle();
+    if (!data) throw new ErroHttp(404, 'Nota não encontrada.');
+    if (data.status_fiscal === 'emitido' || data.status_fiscal === 'cancelado') throw new ErroHttp(409, 'Esta nota já está registrada como emitida ou cancelada.');
+    return { id: data.id, ref: data.nfe_id || data.id, doc: data.cpf_cliente || '' };
+  }
+  const tabela = fonte === 'reabastecimento' ? 'pedidos_reabastecimento_mercados' : 'pedidos_consignado_mercados';
+  const pedidos = fonte === 'reabastecimento' ? 'pedidos_reabastecimento' : 'pedidos_consignado';
+  const { data } = await service.from(tabela)
+    .select(`id, nfe_id, status_fiscal, cpf_cnpj_utilizado, ${pedidos}!inner(empresa_id)`)
+    .eq('id', id).eq(`${pedidos}.empresa_id`, empresaId).maybeSingle();
+  if (!data) throw new ErroHttp(404, 'Nota não encontrada.');
+  if (data.status_fiscal === 'emitido' || data.status_fiscal === 'cancelado') throw new ErroHttp(409, 'Esta nota já está registrada como emitida ou cancelada.');
+  return { id: data.id, ref: data.nfe_id || data.id, doc: data.cpf_cnpj_utilizado || '' };
 }
 
 async function notasDoPeriodo(service: any, empresaId: string, de: string, ate: string, origem: string | null): Promise<NotaRef[]> {
@@ -363,6 +389,61 @@ async function tratar(req: Request) {
     const { error: updError } = await service.from(tabela).update({ status_fiscal: 'cancelado', nfe_erro_mensagem: msg }).eq(filtroNota.col, filtroNota.val);
     if (updError) throw new ErroHttp(500, `A nota foi cancelada na SEFAZ, mas não consegui atualizar o sistema: ${updError.message}`);
     return jsonResponse({ ok: true, protocolo, mensagem: msg });
+  }
+
+  // ----- consulta o status de uma nota com erro na Focus e sincroniza (não emite nada) -----
+  if (action === 'consultar_status') {
+    const fonte = corpo?.fonte as Fonte;
+    if (!['vendas', 'reabastecimento', 'consignado'].includes(fonte) || !corpo?.id) throw new ErroHttp(400, 'Informe fonte e id da nota.');
+    const nota = await notaParaConsulta(service, empresaId, fonte, String(corpo.id));
+    const doc = soDigitos(nota.doc);
+    // CNPJ sai NF-e (modelo 55); CPF ou sem documento sai NFC-e (modelo 65). Tenta o provável e depois o outro.
+    const modelos = doc.length === 14 ? ['nfe', 'nfce'] : ['nfce', 'nfe'];
+    let dados: any = null;
+    let modeloUsado = '';
+    for (const m of modelos) {
+      let resp: Response;
+      try {
+        resp = await chamarFocus(`${focus.base}/v2/${m}/${encodeURIComponent(nota.ref)}`, focus);
+      } catch (e) {
+        throw new ErroHttp(502, `A Focus não respondeu: ${(e as Error).message}`);
+      }
+      const d = await resp.json().catch(() => ({}));
+      if (resp.status === 404 || d?.codigo === 'nao_encontrado') continue;
+      if (!resp.ok) throw new ErroHttp(502, d?.mensagem || d?.codigo || `A Focus respondeu ${resp.status}.`);
+      dados = d;
+      modeloUsado = m;
+      break;
+    }
+    if (!dados) {
+      return jsonResponse({ ok: true, status: 'nao_enviada', mensagem: 'A Focus não tem essa nota: ela não chegou a ser enviada. Emita de novo.' });
+    }
+
+    const tabela = fonte === 'vendas' ? 'vendas' : fonte === 'reabastecimento' ? 'pedidos_reabastecimento_mercados' : 'pedidos_consignado_mercados';
+    const st = String(dados.status || '');
+    if (st === 'autorizado') {
+      const chave = dados.chave_nfe || (dados.chave ? `NFe${soDigitos(dados.chave)}` : null);
+      const link = dados.caminho_danfe && String(dados.caminho_danfe).startsWith('/') ? `${focus.base}${dados.caminho_danfe}` : null;
+      const { error: updError } = await service.from(tabela).update({
+        status_fiscal: 'emitido', nfe_id: nota.ref, nfe_chave: chave, ...(link ? { nfe_url_pdf: link } : {}), nfe_erro_mensagem: null,
+      }).eq('id', nota.id);
+      if (updError) throw new ErroHttp(500, `A nota está autorizada, mas não consegui atualizar o sistema: ${updError.message}`);
+      return jsonResponse({ ok: true, status: 'autorizado', modelo: modeloUsado === 'nfe' ? '55' : '65', mensagem: 'Nota autorizada pela SEFAZ e registrada no sistema.' });
+    }
+    if (st === 'processando_autorizacao') {
+      return jsonResponse({ ok: true, status: 'processando', mensagem: 'A SEFAZ ainda não respondeu. Tente de novo em alguns minutos.' });
+    }
+    if (st === 'cancelado') {
+      await service.from(tabela).update({ status_fiscal: 'cancelado', nfe_erro_mensagem: 'Nota cancelada (confirmado na Focus).' }).eq('id', nota.id);
+      return jsonResponse({ ok: true, status: 'cancelado', mensagem: 'Esta nota consta como cancelada na Focus.' });
+    }
+    // rejeitada/denegada: guarda o motivo (com a orientação, quando houver) para a equipe ver na lista
+    const dica = ORIENTACAO_REJEICAO[String(dados.status_sefaz ?? '')];
+    const motivo = dados.mensagem_sefaz
+      ? `Rejeição SEFAZ${dados.status_sefaz ? ` ${dados.status_sefaz}` : ''}: ${dados.mensagem_sefaz}.${dica ? ` ${dica}` : ''}`
+      : (dados.mensagem || `Situação na Focus: ${st || 'desconhecida'}.`);
+    await service.from(tabela).update({ nfe_erro_mensagem: motivo.slice(0, 500) }).eq('id', nota.id);
+    return jsonResponse({ ok: true, status: 'rejeitada', mensagem: motivo });
   }
 
   // ----- XML de uma nota -----

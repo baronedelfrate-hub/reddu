@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Loader2, FileCheck, Search, Download, Copy, ExternalLink, AlertTriangle, RefreshCw, FileCode, Archive, Wrench, Ban, RotateCcw } from 'lucide-react';
+import { Loader2, FileCheck, Search, Download, Copy, ExternalLink, AlertTriangle, RefreshCw, FileCode, Archive, Wrench, Ban, RotateCcw, SearchCheck } from 'lucide-react';
 
 // Consulta das notas fiscais emitidas (e das que deram erro), reunindo todas as origens:
 // vendas (PDV, balcão, cardápio...), Faturamento de Reabastecimento e Pedido Consignado.
@@ -89,6 +89,7 @@ const agruparPorChave = (linhas) => {
 export default function NotasFiscaisPage() {
   const { empresaId, isAdmin } = useAuth();
   const [reemitindoId, setReemitindoId] = useState(null);
+  const [consultandoId, setConsultandoId] = useState(null);
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -185,6 +186,24 @@ export default function NotasFiscaisPage() {
       erros: filtradas.filter((n) => n.status === 'erro').length,
     };
   }, [filtradas]);
+
+  // Nota com erro (qualquer origem): pergunta à Focus como ela está. Não emite nada; só sincroniza o resultado.
+  const consultarStatus = async (n) => {
+    if (consultandoId) return;
+    setConsultandoId(n.id);
+    try {
+      const r = await chamarArquivos({ action: 'consultar_status', fonte: n.fonte, id: n.fonteId });
+      if (r.status === 'autorizado') toast({ title: 'Nota autorizada', description: `${n.descricao} — ${fmtMoeda(n.valor)}. Já aparece em Emitidas.`, className: 'bg-emerald-600 text-white border-none' });
+      else if (r.status === 'processando') toast({ title: 'Ainda em processamento', description: r.mensagem });
+      else if (r.status === 'rejeitada') toast({ title: 'A SEFAZ recusou a nota', description: r.mensagem, variant: 'destructive' });
+      else toast({ title: r.status === 'cancelado' ? 'Nota cancelada' : 'Nota não enviada', description: r.mensagem });
+    } catch (e) {
+      toast({ title: 'Não foi possível consultar a nota', description: e.message, variant: 'destructive' });
+    } finally {
+      setConsultandoId(null);
+      await carregar();
+    }
+  };
 
   // Nota com erro de uma venda: tenta emitir de novo (a referência é a mesma venda, então não duplica).
   const reemitir = async (n) => {
@@ -457,8 +476,11 @@ export default function NotasFiscaisPage() {
                       ) : (
                         <div className="inline-flex items-center gap-2 justify-end">
                           <span className="text-xs text-red-600 max-w-[260px] inline-block truncate align-middle" title={n.erro || ''}>{n.erro || 'Erro na emissão'}</span>
+                          <Button size="sm" variant="outline" className="h-8 gap-1 shrink-0" onClick={() => consultarStatus(n)} disabled={!!consultandoId || !!reemitindoId} data-testid="btn-consultar-status" aria-label="Consultar o status da nota na SEFAZ">
+                            {consultandoId === n.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <SearchCheck className="h-3.5 w-3.5" />} Consultar status
+                          </Button>
                           {n.fonte === 'vendas' && (
-                            <Button size="sm" variant="outline" className="h-8 gap-1 shrink-0" onClick={() => reemitir(n)} disabled={!!reemitindoId} data-testid="btn-reemitir" aria-label="Emitir a nota de novo">
+                            <Button size="sm" variant="outline" className="h-8 gap-1 shrink-0" onClick={() => reemitir(n)} disabled={!!reemitindoId || !!consultandoId} data-testid="btn-reemitir" aria-label="Emitir a nota de novo">
                               {reemitindoId === n.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Emitir de novo
                             </Button>
                           )}
