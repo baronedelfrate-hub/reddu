@@ -113,7 +113,7 @@ export const fiscalService = {
         codigo_barras_comercial: item.barcode || "SEM GTIN",
         descricao: item.produto_nome || item.nome || 'Produto',
         codigo_ncm: ncm,
-        cfop: item.cfop_padrao ? item.cfop_padrao.replace(/\D/g, '') : "5102",
+        cfop: item.cfop_padrao ? item.cfop_padrao.replace(/\D/g, '') : "5101",
         unidade_comercial: "un",
         quantidade_comercial: qtde.toFixed(4),
         valor_unitario_comercial: precoUnit.toFixed(10),

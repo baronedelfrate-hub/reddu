@@ -71,7 +71,7 @@ export default function ProdutosPage() {
     tem_bandeja: false,
     ncm: '',
     cest: '',
-    cfop_padrao: '5102',
+    cfop_padrao: '5101',
     origem_produto: '0',
     // Tabela Nutricional (RDC 429/2020)
     possui_tabela_nutricional: false,
@@ -153,7 +153,7 @@ export default function ProdutosPage() {
             tem_bandeja: produto.tem_bandeja || false,
             ncm: produto.ncm || '',
             cest: produto.cest || '',
-            cfop_padrao: produto.cfop_padrao || '5102',
+            cfop_padrao: produto.cfop_padrao || '5101',
             origem_produto: produto.origem_produto !== null && produto.origem_produto !== undefined ? String(produto.origem_produto) : '0',
             possui_tabela_nutricional: produto.possui_tabela_nutricional || false,
             porcao_valor: formatFromDb(produto.porcao_valor),
@@ -329,7 +329,7 @@ export default function ProdutosPage() {
     const barcodeVal = formData.barcode?.trim() || null;
     const ncmVal = formData.ncm?.trim() || null;
     const cestVal = formData.cest?.trim() || null;
-    const cfopVal = formData.cfop_padrao?.trim() || '5102';
+    const cfopVal = formData.cfop_padrao?.trim() || '5101';
     const origemVal = parseInt(formData.origem_produto) || 0;
 
     // Validate barcode uniqueness
@@ -876,7 +876,7 @@ export default function ProdutosPage() {
                           setFormData({ ...formData, cfop_padrao: val });
                           if (fieldErrors.cfop_padrao) setFieldErrors(prev => ({ ...prev, cfop_padrao: null }));
                         }}
-                        placeholder="5102"
+                        placeholder="5101"
                         className={`bg-white text-gray-900 ${fieldErrors.cfop_padrao ? 'border-red-500 focus-visible:ring-red-500' : ''}`}
                       />
                       {fieldErrors.cfop_padrao && <p className="text-xs text-red-500 font-medium mt-1">{fieldErrors.cfop_padrao}</p>}
