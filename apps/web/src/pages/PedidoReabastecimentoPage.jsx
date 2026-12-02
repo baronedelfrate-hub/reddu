@@ -172,7 +172,7 @@ const fiscalReabastecimentoService = {
         codigo_barras_comercial: 'SEM GTIN',
         descricao: g.nome,
         codigo_ncm: '19059090',
-        cfop: '5102',
+        cfop: '5101',
         unidade_comercial: 'un',
         quantidade_comercial: g.quantidadeEntregue.toFixed(4),
         valor_unitario_comercial: precoEfetivo.toFixed(10),
