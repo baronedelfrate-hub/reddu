@@ -175,10 +175,23 @@ const totalVenda = Math.round((valorTotalProdutos - descontoValor) * 100) / 100;
     // Payment mapping
     const formasPagamento = [];
     if (venda.forma_pagamento === 'multiplo' && Array.isArray(venda.forma_pagamento_detalhes)) {
-      venda.forma_pagamento_detalhes.forEach(p => {
+      // A soma das parcelas tem que bater com o total da nota. Quando a venda tem taxa de entrega, as parcelas
+      // incluem a taxa (a nota não), então ajustamos proporcionalmente; o centavo que sobra vai na última parcela.
+      const parcelas = venda.forma_pagamento_detalhes.map(p => ({ method: p.method, value: Math.round(parseFloat(p.value || 0) * 100) / 100 }));
+      const somaParcelas = Math.round(parcelas.reduce((t, p) => t + p.value, 0) * 100) / 100;
+      if (somaParcelas > 0 && Math.abs(somaParcelas - totalVenda) >= 0.01) {
+        let acumulado = 0;
+        parcelas.forEach((p, i) => {
+          p.value = i === parcelas.length - 1
+            ? Math.round((totalVenda - acumulado) * 100) / 100
+            : Math.round(p.value * totalVenda / somaParcelas * 100) / 100;
+          acumulado += p.value;
+        });
+      }
+      parcelas.forEach(p => {
         formasPagamento.push({
           forma_pagamento: this.mapearFormaPagamento(p.method),
-          valor_pagamento: parseFloat(p.value || 0).toFixed(2)
+          valor_pagamento: p.value.toFixed(2)
         });
       });
     } else {
