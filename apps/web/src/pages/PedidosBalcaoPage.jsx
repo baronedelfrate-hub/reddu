@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { lerRascunho, montarCartDoRascunho } from '@/utils/rascunhoBalcao';
 import {
   Search, Plus, Minus, Trash2, Loader2, ImageOff, MapPin, Wallet, FileText, CalendarClock,
-  MessageSquare, CheckCircle2, Store, Bike, ShoppingBag, UserRound, Tag,
+  MessageSquare, CheckCircle2, Store, Bike, ShoppingBag, UserRound, Tag, Snowflake,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,8 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/lib/customSupabaseClient';
+import CongeladosBalcaoDialog from '@/components/pdv-balcao/CongeladosBalcaoDialog';
+import { adicionarLinha, definirQuantidade, subtotalCongelados, subtotalLinha, itensParaRpc, formatarValidade } from '@/utils/congeladosBalcao';
 
 // ---------------------------------------------------------------------------
 // Pedidos Balcão (estilo PDV)
@@ -91,6 +93,10 @@ export default function PedidosBalcaoPage() {
   const [busca, setBusca] = useState('');
   const [categoriaAtiva, setCategoriaAtiva] = useState(null);
   const [cart, setCart] = useState([]);
+  // Venda mista: bandejas/congelados com lote escolhido, somados ao mesmo pedido (só com o recurso ligado: ?congelados=1)
+  const congeladosLigado = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('congelados') === '1';
+  const [congelados, setCongelados] = useState([]);
+  const [dlgCongelados, setDlgCongelados] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
   const [entrega, setEntrega] = useState(ENTREGA_VAZIA);
   const [pagamento, setPagamento] = useState({ tipo: 'dinheiro', troco: '' });
@@ -264,7 +270,19 @@ export default function PedidosBalcaoPage() {
     setCart((prev) => prev.map((c) => (c.chave === chave ? { ...c, quantidade: q } : c)).filter((c) => c.quantidade > 0));
   };
 
-  const subtotal = cart.reduce((s, c) => s + precoLinha(c), 0);
+  const subtotalEncomenda = cart.reduce((s, c) => s + precoLinha(c), 0);
+  const subtotal = subtotalEncomenda + subtotalCongelados(congelados);
+
+  const abrirCongelados = () => {
+    if (cart.length === 0) { toast({ title: 'Adicione primeiro um item da encomenda', description: 'Os congelados só entram junto com uma encomenda. Bandeja sozinha é no PDV Rápido.', variant: 'destructive' }); return; }
+    setDlgCongelados(true);
+  };
+  const adicionarCongelado = (produto, lote) => {
+    const r = adicionarLinha(congelados, produto, lote);
+    if (r.erro) { toast({ title: 'Não foi possível adicionar', description: r.erro, variant: 'destructive' }); return; }
+    setCongelados(r.linhas);
+  };
+  const definirQtdCongelado = (chave, n) => setCongelados((prev) => definirQuantidade(prev, chave, n));
 
   // combo
   const comboTotal = Object.values(comboSelecoes).reduce((s, v) => s + v, 0);
@@ -347,12 +365,12 @@ export default function PedidosBalcaoPage() {
 
   useEffect(() => {
     if (ajuste?.tipo !== 'cupom' || !ajuste.codigo || !empresaId) { setDescontoCupom({ desconto: 0, erro: '', validando: false }); return undefined; }
-    if (subtotal <= 0) { setDescontoCupom({ desconto: 0, erro: '', validando: false }); return undefined; }
+    if (subtotalEncomenda <= 0) { setDescontoCupom({ desconto: 0, erro: '', validando: false }); return undefined; }
     let cancelado = false;
     setDescontoCupom((d) => ({ ...d, validando: true }));
     const t = setTimeout(async () => {
       const { data, error } = await supabase.rpc('rpc_validar_cupom_cardapio', {
-        p_empresa_id: empresaId, p_codigo: ajuste.codigo, p_subtotal: subtotal, p_cliente_telefone: soDigitos(form.telefone) || null,
+        p_empresa_id: empresaId, p_codigo: ajuste.codigo, p_subtotal: subtotalEncomenda, p_cliente_telefone: soDigitos(form.telefone) || null,
       });
       if (cancelado) return;
       if (error) setDescontoCupom({ desconto: 0, erro: error.message, validando: false });
@@ -360,7 +378,7 @@ export default function PedidosBalcaoPage() {
       else setDescontoCupom({ desconto: Number(data.desconto) || 0, erro: '', validando: false });
     }, 250);
     return () => { cancelado = true; clearTimeout(t); };
-  }, [ajuste, subtotal, form.telefone, empresaId]);
+  }, [ajuste, subtotalEncomenda, form.telefone, empresaId]);
 
   const digitarEndereco = (texto) => {
     setEntrega((e) => ({ ...e, rua: texto, taxaInfo: null }));
@@ -475,6 +493,7 @@ export default function PedidosBalcaoPage() {
   // ------------------------------------------------------------------ envio
   const limparTudo = () => {
     setCart([]);
+    setCongelados([]);
     setForm(FORM_VAZIO);
     setEntrega(ENTREGA_VAZIA);
     setPagamento({ tipo: 'dinheiro', troco: '' });
@@ -488,7 +507,10 @@ export default function PedidosBalcaoPage() {
 
   const gerarPedido = async () => {
     if (enviando) return;
-    if (cart.length === 0) { toast({ title: 'Adicione pelo menos um item', variant: 'destructive' }); return; }
+    if (cart.length === 0) {
+      toast({ title: congelados.length > 0 ? 'Congelados só entram junto com uma encomenda' : 'Adicione pelo menos um item', description: congelados.length > 0 ? 'Adicione um item da encomenda ou venda a bandeja no PDV Rápido.' : undefined, variant: 'destructive' });
+      return;
+    }
     if (!form.nome.trim()) { toast({ title: 'Informe o nome do cliente', variant: 'destructive' }); return; }
     if (soDigitos(form.telefone).length < 10) { toast({ title: 'Informe o telefone com DDD', variant: 'destructive' }); return; }
     if (entrega.tipo === 'entrega') {
@@ -530,6 +552,17 @@ export default function PedidosBalcaoPage() {
         p_taxa_entrega: taxaAplicada,
       });
       if (error) throw error;
+
+      // Venda mista: acrescenta os congelados (baixa o lote escolhido) ao mesmo pedido. Se falhar, cancela o pedido
+      // (que devolve o estoque da encomenda) para não ficar um pedido pela metade.
+      if (congelados.length > 0) {
+        const { error: congErr } = await supabase.rpc('rpc_adicionar_congelados_pedido', { p_pedido_id: data.id, p_itens: itensParaRpc(congelados) });
+        if (congErr) {
+          const { error: cancErr } = await supabase.rpc('rpc_cancelar_pedido_cardapio', { p_pedido_id: data.id });
+          if (cancErr) console.error('Erro ao cancelar pedido após falha nos congelados:', cancErr);
+          throw new Error(`Os congelados não foram incluídos${cancErr ? ` e o pedido #${data.numero_pedido} precisa ser cancelado manualmente` : ' e o pedido foi cancelado (nada foi baixado)'}: ${congErr.message?.replace(/^.*ERROR:\s*/i, '')}`);
+        }
+      }
 
       const { error: aceiteError } = await supabase.rpc('rpc_aceitar_pedido_cardapio', {
         p_pedido_id: data.id, p_pagamento_confirmado: false, p_origem: 'balcao',
@@ -598,6 +631,7 @@ export default function PedidosBalcaoPage() {
       else if (k === 'y') { e.preventDefault(); setAjusteForm(ajuste ? { tipo: ajuste.tipo, valor: ajuste.valor || '', codigo: ajuste.codigo || '' } : { tipo: 'valor', valor: '', codigo: '' }); setDlg('ajuste'); }
       else if (k === '0') { e.preventDefault(); setDlg('obs'); }
       else if (k === 'c') { e.preventDefault(); telefoneRef.current?.focus(); }
+      else if (k === 'b' && congeladosLigado) { e.preventDefault(); abrirCongelados(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -781,6 +815,31 @@ export default function PedidosBalcaoPage() {
                   ))}
                 </ul>
               )}
+              {congelados.length > 0 && (
+                <div className="mt-3" data-testid="lista-congelados">
+                  <p className="text-[11px] font-bold text-sky-800 flex items-center gap-1 mb-1"><Snowflake className="h-3 w-3" /> Congelados</p>
+                  {cart.length === 0 && <p className="text-[11px] text-red-600 mb-1">Adicione um item da encomenda: congelados sozinhos são no PDV Rápido.</p>}
+                  <ul className="space-y-2">
+                    {congelados.map((c) => (
+                      <li key={c.chave} className="border border-sky-200 bg-sky-50 rounded p-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm font-semibold text-gray-900 leading-tight">{c.nome}</p>
+                          <span className="text-sm font-bold text-gray-900 whitespace-nowrap">{formatPreco(subtotalLinha(c))}</span>
+                        </div>
+                        <p className="text-[11px] text-gray-600">Lote {c.numero_lote} · validade {formatarValidade(c.data_validade)}</p>
+                        <div className="flex items-center justify-between mt-1.5">
+                          <div className="flex items-center gap-1">
+                            <button type="button" onClick={() => definirQtdCongelado(c.chave, c.quantidade - 1)} className="h-6 w-6 rounded border border-gray-300 bg-white flex items-center justify-center hover:bg-gray-50" aria-label="Diminuir congelado"><Minus className="h-3 w-3" /></button>
+                            <span className="w-7 text-center text-sm font-bold">{c.quantidade}</span>
+                            <button type="button" disabled={c.quantidade >= c.max} onClick={() => definirQtdCongelado(c.chave, c.quantidade + 1)} className="h-6 w-6 rounded border border-gray-300 bg-white flex items-center justify-center hover:bg-gray-50 disabled:opacity-40" aria-label="Aumentar congelado"><Plus className="h-3 w-3" /></button>
+                          </div>
+                          <button type="button" onClick={() => definirQtdCongelado(c.chave, 0)} className="text-gray-400 hover:text-red-600" aria-label="Remover congelado"><Trash2 className="h-4 w-4" /></button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
             <button type="button" onClick={() => setDlg('obs')} className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-red-600 hover:underline text-left border-t border-gray-100">
@@ -875,6 +934,19 @@ export default function PedidosBalcaoPage() {
                 <Tag className="h-3.5 w-3.5" /> [ Y ] {descontoAplicado > 0 ? `Desconto ${formatPreco(descontoAplicado)}` : 'Ajustar valor'}
               </button>
 
+              {congeladosLigado && (
+                <button
+                  type="button"
+                  onClick={abrirCongelados}
+                  disabled={cart.length === 0}
+                  data-testid="btn-congelados"
+                  title={cart.length === 0 ? 'Adicione primeiro um item da encomenda' : undefined}
+                  className={`w-full h-9 rounded border text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-40 ${congelados.length > 0 ? 'border-sky-500 text-sky-700 bg-sky-50' : 'border-sky-400 text-sky-700 hover:bg-sky-50'}`}
+                >
+                  <Snowflake className="h-3.5 w-3.5" /> [ B ] Congelados{congelados.length > 0 ? ` (${congelados.reduce((n, c) => n + c.quantidade, 0)})` : ''}
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={gerarPedido}
@@ -890,6 +962,10 @@ export default function PedidosBalcaoPage() {
             </div>
           </div>
         </div>
+
+        {congeladosLigado && (
+          <CongeladosBalcaoDialog aberto={dlgCongelados} onFechar={() => setDlgCongelados(false)} empresaId={empresaId} linhas={congelados} onAdicionar={adicionarCongelado} />
+        )}
 
         {/* Customizador de combo / adicionais */}
         <Dialog open={!!comboAberto} onOpenChange={(o) => !o && setComboAberto(null)}>
