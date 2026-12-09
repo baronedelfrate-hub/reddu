@@ -94,8 +94,6 @@ export default function PedidosBalcaoPage() {
   const [busca, setBusca] = useState('');
   const [categoriaAtiva, setCategoriaAtiva] = useState(null);
   const [cart, setCart] = useState([]);
-  // Venda mista: bandejas/congelados com lote escolhido, somados ao mesmo pedido (só com o recurso ligado: ?congelados=1)
-  const congeladosLigado = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('congelados') === '1';
   const [congelados, setCongelados] = useState([]);
   const [dlgCongelados, setDlgCongelados] = useState(false);
   const [form, setForm] = useState(FORM_VAZIO);
@@ -667,7 +665,7 @@ export default function PedidosBalcaoPage() {
       else if (k === 'y') { e.preventDefault(); setAjusteForm(ajuste ? { tipo: ajuste.tipo, valor: ajuste.valor || '', codigo: ajuste.codigo || '' } : { tipo: 'valor', valor: '', codigo: '' }); setDlg('ajuste'); }
       else if (k === '0') { e.preventDefault(); setDlg('obs'); }
       else if (k === 'c') { e.preventDefault(); telefoneRef.current?.focus(); }
-      else if (k === 'b' && congeladosLigado) { e.preventDefault(); abrirCongelados(); }
+      else if (k === 'b') { e.preventDefault(); abrirCongelados(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -981,18 +979,16 @@ export default function PedidosBalcaoPage() {
                 <Tag className="h-3.5 w-3.5" /> [ Y ] {descontoAplicado > 0 ? `Desconto ${formatPreco(descontoAplicado)}` : 'Ajustar valor'}
               </button>
 
-              {congeladosLigado && (
-                <button
-                  type="button"
-                  onClick={abrirCongelados}
-                  disabled={cart.length === 0}
-                  data-testid="btn-congelados"
-                  title={cart.length === 0 ? 'Adicione primeiro um item da encomenda' : undefined}
-                  className={`w-full h-9 rounded border text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-40 ${congelados.length > 0 ? 'border-sky-500 text-sky-700 bg-sky-50' : 'border-sky-400 text-sky-700 hover:bg-sky-50'}`}
-                >
-                  <Snowflake className="h-3.5 w-3.5" /> [ B ] Congelados{congelados.length > 0 ? ` (${congelados.reduce((n, c) => n + c.quantidade, 0)})` : ''}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={abrirCongelados}
+                disabled={cart.length === 0}
+                data-testid="btn-congelados"
+                title={cart.length === 0 ? 'Adicione primeiro um item da encomenda' : undefined}
+                className={`w-full h-9 rounded border text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-40 ${congelados.length > 0 ? 'border-sky-500 text-sky-700 bg-sky-50' : 'border-sky-400 text-sky-700 hover:bg-sky-50'}`}
+              >
+                <Snowflake className="h-3.5 w-3.5" /> [ B ] Congelados{congelados.length > 0 ? ` (${congelados.reduce((n, c) => n + c.quantidade, 0)})` : ''}
+              </button>
 
               <button
                 type="button"
@@ -1010,9 +1006,7 @@ export default function PedidosBalcaoPage() {
           </div>
         </div>
 
-        {congeladosLigado && (
-          <CongeladosBalcaoDialog aberto={dlgCongelados} onFechar={() => setDlgCongelados(false)} empresaId={empresaId} linhas={congelados} onAdicionar={adicionarCongelado} />
-        )}
+        <CongeladosBalcaoDialog aberto={dlgCongelados} onFechar={() => setDlgCongelados(false)} empresaId={empresaId} linhas={congelados} onAdicionar={adicionarCongelado} />
 
         {/* Customizador de combo / adicionais */}
         <Dialog open={!!comboAberto} onOpenChange={(o) => !o && setComboAberto(null)}>
