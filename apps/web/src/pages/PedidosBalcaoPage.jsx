@@ -75,10 +75,11 @@ async function extrairErroFuncao(error, fallback = 'Tente novamente em instantes
 }
 
 const FORM_VAZIO = { nome: '', telefone: '', cpf: '', observacao: '' };
+const FORMAS_MISTA = [['dinheiro', 'Dinheiro'], ['pix', 'Pix'], ['cartao_debito', 'Débito'], ['cartao_credito', 'Crédito']];
 const ENTREGA_VAZIA = { tipo: 'retirada', rua: '', numero: '', complemento: '', taxaInfo: null, taxaManual: '' };
 
 export default function PedidosBalcaoPage() {
-  const { empresaId } = useAuth();
+  const { empresaId, user } = useAuth();
   const { toast } = useToast();
 
   const [carregando, setCarregando] = useState(true);
@@ -522,6 +523,12 @@ export default function PedidosBalcaoPage() {
       setDlg('pagamento');
       return;
     }
+    const mista = congelados.length > 0;
+    if (mista && !FORMAS_MISTA.some(([v]) => v === pagamento.tipo)) {
+      toast({ title: 'Escolha a forma de pagamento', description: 'Na venda com congelados, informe Dinheiro, Pix, Débito ou Crédito.', variant: 'destructive' });
+      setDlg('pagamento');
+      return;
+    }
     const doc = soDigitos(form.cpf);
     if (doc && doc.length !== 11 && doc.length !== 14) { toast({ title: 'CPF/CNPJ incompleto', variant: 'destructive' }); setDlg('cpf'); return; }
     if (ajuste?.tipo === 'cupom' && (descontoCupom.erro || descontoCupom.validando || !(descontoCupom.desconto > 0))) {
@@ -533,6 +540,19 @@ export default function PedidosBalcaoPage() {
 
     setEnviando(true);
     try {
+      // Venda mista é paga na hora e entra no caixa: exige o caixa aberto deste usuário (o mesmo do PDV Rápido).
+      let caixaId = null;
+      if (mista) {
+        const { data: cx, error: cxErr } = await supabase.from('caixas').select('id')
+          .eq('empresa_id', empresaId).eq('usuario_id', user?.id).eq('status', 'aberto')
+          .order('data_abertura', { ascending: false }).limit(1);
+        if (cxErr) throw new Error(`Não foi possível verificar o caixa: ${cxErr.message}`);
+        if (!cx || cx.length === 0) {
+          toast({ title: 'Abra o caixa para vender congelados', description: 'Abra o caixa no PDV Rápido e volte aqui. Nada foi baixado.', variant: 'destructive' });
+          return;
+        }
+        caixaId = cx[0].id;
+      }
       const telefone = soDigitos(form.telefone);
       const { data, error } = await supabase.rpc('rpc_criar_pedido_cardapio', {
         p_empresa_id: empresaId,
@@ -580,13 +600,28 @@ export default function PedidosBalcaoPage() {
         }
       }
 
-      const { error: pagErr } = await supabase.rpc('rpc_definir_pagamento_entrega', {
-        p_pedido_id: data.id,
-        p_tipo: pagamento.tipo,
-        p_troco_para: pagamento.tipo === 'dinheiro' && trocoNum > 0 ? trocoNum : null,
-        p_taxa_retorno_aplicada: usaTaxaRetorno,
-      });
-      if (pagErr) console.error('Erro ao salvar forma de pagamento:', pagErr);
+      if (mista) {
+        // Pago na hora: grava no caixa (movimentações + forma de pagamento). Se falhar, cancela tudo e devolve o estoque.
+        const recebido = pagamento.tipo === 'dinheiro' && trocoNum > 0 ? trocoNum : total;
+        const { error: recErr } = await supabase.rpc('rpc_receber_pagamento_pedido_balcao', {
+          p_pedido_id: data.id,
+          p_caixa_id: caixaId,
+          p_pagamentos: [{ method: pagamento.tipo, value: Math.round(recebido * 100) / 100 }],
+        });
+        if (recErr) {
+          const { error: cancErr } = await supabase.rpc('rpc_cancelar_pedido_cardapio', { p_pedido_id: data.id });
+          if (cancErr) console.error('Erro ao cancelar pedido após falha no pagamento:', cancErr);
+          throw new Error(`O pagamento não foi registrado${cancErr ? ` e o pedido #${data.numero_pedido} precisa ser cancelado manualmente` : ' e o pedido foi cancelado (nada foi baixado)'}: ${recErr.message?.replace(/^.*ERROR:\s*/i, '')}`);
+        }
+      } else {
+        const { error: pagErr } = await supabase.rpc('rpc_definir_pagamento_entrega', {
+          p_pedido_id: data.id,
+          p_tipo: pagamento.tipo,
+          p_troco_para: pagamento.tipo === 'dinheiro' && trocoNum > 0 ? trocoNum : null,
+          p_taxa_retorno_aplicada: usaTaxaRetorno,
+        });
+        if (pagErr) console.error('Erro ao salvar forma de pagamento:', pagErr);
+      }
 
       if (entrega.tipo === 'entrega' && entrega.taxaInfo?.bairro) {
         supabase.rpc('rpc_atualizar_bairro_pedido_cardapio', { p_pedido_id: data.id, p_bairro: entrega.taxaInfo.bairro })
@@ -647,7 +682,7 @@ export default function PedidosBalcaoPage() {
 
   // ----------------------------------------------------------------- UI
   const resumoEntrega = entrega.tipo === 'entrega' ? (enderecoCompleto ? 'Entrega' : 'Entrega (sem endereço)') : 'Retirada';
-  const rotuloPag = pagamento.tipo === 'cartao' ? 'Cartão' : pagamento.tipo === 'pix' ? 'Pix' : (trocoNum > 0 ? `Dinheiro (troco ${formatPreco(trocoNum)})` : 'Dinheiro');
+  const rotuloPag = pagamento.tipo === 'cartao_debito' ? 'Débito' : pagamento.tipo === 'cartao_credito' ? 'Crédito' : pagamento.tipo === 'cartao' ? 'Cartão' : pagamento.tipo === 'pix' ? 'Pix' : (trocoNum > 0 ? `Dinheiro (troco ${formatPreco(trocoNum)})` : 'Dinheiro');
 
   const conteudo = (() => {
     if (carregando) {
@@ -1171,10 +1206,10 @@ export default function PedidosBalcaoPage() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Forma de pagamento</DialogTitle>
-              <DialogDescription>Como o cliente vai pagar na retirada/entrega.</DialogDescription>
+              <DialogDescription>{congelados.length > 0 ? 'Venda com congelados: o cliente paga agora e o valor entra no caixa.' : 'Como o cliente vai pagar na retirada/entrega.'}</DialogDescription>
             </DialogHeader>
-            <div className="grid grid-cols-3 gap-2">
-              {[['dinheiro', 'Dinheiro'], ['cartao', 'Cartão (maquininha)'], ['pix', 'Pix']].map(([v, l]) => (
+            <div className={`grid gap-2 ${congelados.length > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
+              {(congelados.length > 0 ? FORMAS_MISTA : [['dinheiro', 'Dinheiro'], ['cartao', 'Cartão (maquininha)'], ['pix', 'Pix']]).map(([v, l]) => (
                 <button key={v} type="button" onClick={() => setPagamento((p) => ({ ...p, tipo: v }))} className={`h-10 rounded border text-sm font-semibold ${pagamento.tipo === v ? 'bg-red-600 text-white border-red-600' : 'border-gray-300 text-gray-700'}`}>{l}</button>
               ))}
             </div>
