@@ -8,13 +8,14 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import {
   Loader2, CalendarClock, Phone, MapPin, Store, CheckCircle2, XCircle, Printer, Play, Eye,
-  Settings2, Clock, Wallet, ArrowRight, Smartphone, Monitor, MessageCircle,
+  Settings2, Clock, Wallet, ArrowRight, Smartphone, Monitor, MessageCircle, Pencil,
 } from 'lucide-react';
 import {
   imprimirCupomPedido, agruparItensPedido, rotuloFormaPagamento,
@@ -49,6 +50,14 @@ const tocarSom = () => {
     };
     beep(0, 880); beep(0.18, 1180);
   } catch (e) { /* ignore */ }
+};
+
+// ISO -> valor de <input type="datetime-local"> no horário local (yyyy-MM-ddTHH:mm)
+const paraInputLocal = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
 const diaRotulo = (iso) => {
@@ -107,6 +116,7 @@ export default function PedidosAgendadosPage() {
   const [aceitarAlvo, setAceitarAlvo] = useState(null);
   const [confirmouPagamento, setConfirmouPagamento] = useState(false);
   const [cancelarAlvo, setCancelarAlvo] = useState(null);
+  const [editarData, setEditarData] = useState(null); // { pedido, valor }
   const [processando, setProcessando] = useState(false);
 
   const [config, setConfig] = useState({});
@@ -243,6 +253,32 @@ export default function PedidosAgendadosPage() {
     }
   };
 
+  const salvarData = async () => {
+    if (!editarData) return;
+    const { pedido, valor } = editarData;
+    let iso = null;
+    if (valor) {
+      const d = new Date(valor);
+      if (Number.isNaN(d.getTime())) { toast({ title: 'Data inválida', variant: 'destructive' }); return; }
+      if (d.getTime() < Date.now() - 60000) { toast({ title: 'A data já passou', description: 'Escolha uma data e hora a partir de agora ou use "Para agora".', variant: 'destructive' }); return; }
+      iso = d.toISOString();
+    }
+    setProcessando(true);
+    try {
+      const { data, error } = await supabase.from('pedidos_cardapio')
+        .update({ data_agendamento: iso }).eq('id', pedido.id).eq('empresa_id', empresaId).select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('Não foi possível alterar este pedido.');
+      toast({ title: `Pedido #${pedido.numero_pedido}: data alterada`, description: iso ? formatarDataHoraAgendamento(iso) : 'Agora (sem horário agendado)' });
+      setEditarData(null);
+      loadData(true);
+    } catch (e) {
+      toast({ title: 'Erro ao alterar a data', description: e.message?.replace(/^.*ERROR:\s*/i, ''), variant: 'destructive' });
+    } finally {
+      setProcessando(false);
+    }
+  };
+
   const confirmarCancelamento = async () => {
     if (!cancelarAlvo) return;
     setProcessando(true);
@@ -291,6 +327,16 @@ export default function PedidosAgendadosPage() {
           <span className="text-sm font-bold text-gray-900 flex items-center gap-1">
             <CalendarClock className="h-4 w-4 text-gray-500" /> {diaRotulo(p.data_agendamento)}
           </span>
+          <button
+            type="button"
+            onClick={() => setEditarData({ pedido: p, valor: paraInputLocal(p.data_agendamento) })}
+            disabled={processando}
+            aria-label={`Editar data do pedido ${p.numero_pedido}`}
+            data-testid={`editar-data-${p.id}`}
+            className="text-xs font-semibold text-gray-500 hover:text-red-600 flex items-center gap-1 border border-gray-200 rounded px-1.5 py-0.5"
+          >
+            <Pencil className="h-3 w-3" /> Editar
+          </button>
           {falta && <span className={`text-xs font-bold ${falta.atrasado ? 'text-red-600' : 'text-gray-500'}`}>({falta.texto})</span>}
         </div>
 
@@ -442,6 +488,29 @@ export default function PedidosAgendadosPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={!!editarData} onOpenChange={(open) => !open && setEditarData(null)}>
+        <DialogContent data-testid="dlg-editar-data">
+          <DialogHeader>
+            <DialogTitle>Editar data do pedido{editarData ? ` #${editarData.pedido.numero_pedido}` : ''}</DialogTitle>
+            <DialogDescription>Escolha o novo dia e horário de entrega/retirada. O restante do pedido não muda.</DialogDescription>
+          </DialogHeader>
+          <input
+            type="datetime-local"
+            value={editarData?.valor || ''}
+            onChange={(e) => setEditarData((d) => ({ ...d, valor: e.target.value }))}
+            data-testid="input-nova-data"
+            className="w-full h-10 px-3 rounded border border-gray-300 text-sm"
+          />
+          <button type="button" className="text-xs text-gray-600 underline text-left" onClick={() => setEditarData((d) => ({ ...d, valor: '' }))}>
+            Para agora (sem horário agendado)
+          </button>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setEditarData(null)}>Voltar</Button>
+            <Button onClick={salvarData} disabled={processando} data-testid="salvar-data">{processando ? 'Salvando...' : 'Salvar'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={!!cancelarAlvo} onOpenChange={(open) => !open && setCancelarAlvo(null)}>
         <AlertDialogContent>
