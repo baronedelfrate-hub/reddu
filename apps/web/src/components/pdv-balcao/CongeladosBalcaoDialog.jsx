@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Search, ImageOff, Check } from 'lucide-react';
+import { Loader2, Search, ImageOff, Check, Minus } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/lib/customSupabaseClient';
 import { agruparProdutos, formatarValidade, subtotalCongelados } from '@/utils/congeladosBalcao';
@@ -8,7 +8,7 @@ const formatPreco = (v, casas = 2) => Number(v || 0).toLocaleString('pt-BR', { s
 
 // Escolha de produto e lote dos congelados (bandejas), como no PDV Rápido.
 // Cada clique em um lote adiciona 1 unidade; quantidade e remoção ficam no carrinho do pedido.
-export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, linhas, onAdicionar }) {
+export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, linhas, onAdicionar, onDefinirQuantidade }) {
   const [locais, setLocais] = useState([]);
   const [localId, setLocalId] = useState('');
   const [tipo, setTipo] = useState('bandeja');
@@ -60,6 +60,12 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
   const qtdNoCarrinho = (loteId) => linhas.find((l) => l.lote_id === loteId)?.quantidade || 0;
   const casas = tipo === 'bandeja' ? 2 : 3;
 
+  // Tira 1 unidade do lote (remove a linha do pedido quando chega a zero).
+  const retirar = (lote) => {
+    const atual = qtdNoCarrinho(lote.id);
+    if (atual > 0) onDefinirQuantidade(lote.id, atual - 1);
+    setAviso(null);
+  };
   const totalUnidades = linhas.reduce((n, l) => n + Number(l.quantidade || 0), 0);
   const qtdDoProduto = (p) => p.lotes.reduce((n, l) => n + qtdNoCarrinho(l.id), 0);
   useEffect(() => () => clearTimeout(timerAviso.current), []);
@@ -84,7 +90,7 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
       <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0" data-testid="dlg-congelados">
         <DialogHeader>
           <DialogTitle>Congelados</DialogTitle>
-          <DialogDescription>Escolha o produto e o lote (validade). Cada clique soma 1 unidade; ajuste a quantidade no pedido.</DialogDescription>
+          <DialogDescription>Escolha o produto e o lote (validade). Cada clique soma 1 unidade; use o − para retirar.</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -116,7 +122,8 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
           <ul className="space-y-2">
             {produtos.map((p) => (
               <li key={p.id} className="border border-gray-200 rounded">
-                <button type="button" onClick={() => clicarProduto(p)} data-testid={`prod-${p.id}`} className={`w-full flex items-center gap-3 p-2 text-left ${qtdDoProduto(p) > 0 ? 'bg-sky-50 hover:bg-sky-100' : 'hover:bg-gray-50'}`}>
+                <div className={`flex items-stretch ${qtdDoProduto(p) > 0 ? 'bg-sky-50' : ''}`}>
+                <button type="button" onClick={() => clicarProduto(p)} data-testid={`prod-${p.id}`} className={`flex-1 min-w-0 flex items-center gap-3 p-2 text-left ${qtdDoProduto(p) > 0 ? 'hover:bg-sky-100' : 'hover:bg-gray-50'}`}>
                   <div className="h-10 w-10 rounded bg-gray-100 overflow-hidden flex items-center justify-center shrink-0">
                     {p.imagem_url ? <img src={p.imagem_url} alt="" className="h-full w-full object-cover" loading="lazy" /> : <ImageOff className="h-4 w-4 text-gray-300" />}
                   </div>
@@ -131,18 +138,31 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
                   )}
                   <span className="text-sm font-bold text-gray-900 whitespace-nowrap">{formatPreco(p.preco, casas)}</span>
                 </button>
+                {p.lotes.length === 1 && qtdDoProduto(p) > 0 && (
+                  <button type="button" onClick={() => retirar(p.lotes[0])} aria-label={`Retirar 1 ${p.nome}`} data-testid={`retirar-${p.id}`}
+                    className="shrink-0 w-12 flex items-center justify-center border-l border-sky-200 text-red-600 hover:bg-red-50">
+                    <Minus className="h-5 w-5" />
+                  </button>
+                )}
+                </div>
                 {(produtoAberto === p.id) && (
                   <ul className="border-t border-gray-100 divide-y divide-gray-100">
                     {p.lotes.map((l) => {
                       const noCarrinho = qtdNoCarrinho(l.id);
                       const semSaldo = noCarrinho >= l.quantidade_disponivel;
                       return (
-                        <li key={l.id}>
+                        <li key={l.id} className="flex items-stretch">
                           <button type="button" disabled={semSaldo} onClick={() => escolher(p, l)} data-testid={`lote-${l.id}`}
-                            className={`w-full flex items-center justify-between px-3 py-2 text-sm text-left hover:bg-red-50 disabled:opacity-60 disabled:hover:bg-transparent ${noCarrinho > 0 ? 'bg-sky-50' : ''}`}>
+                            className={`flex-1 min-w-0 flex items-center justify-between px-3 py-2 text-sm text-left hover:bg-red-50 disabled:opacity-60 disabled:hover:bg-transparent ${noCarrinho > 0 ? 'bg-sky-50' : ''}`}>
                             <span>Lote {l.numero_lote} · validade {formatarValidade(l.data_validade)}</span>
                             <span className="text-xs text-gray-600">{l.quantidade_disponivel - noCarrinho} disponível{noCarrinho > 0 ? ` (${noCarrinho} no pedido)` : ''}</span>
                           </button>
+                          {noCarrinho > 0 && (
+                            <button type="button" onClick={() => retirar(l)} aria-label={`Retirar 1 do lote ${l.numero_lote}`} data-testid={`retirar-lote-${l.id}`}
+                              className="shrink-0 w-12 flex items-center justify-center border-l border-sky-200 bg-sky-50 text-red-600 hover:bg-red-50">
+                              <Minus className="h-5 w-5" />
+                            </button>
+                          )}
                         </li>
                       );
                     })}
