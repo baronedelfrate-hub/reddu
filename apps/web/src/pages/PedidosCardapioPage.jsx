@@ -118,7 +118,7 @@ export default function PedidosCardapioPage() {
       // Pedidos Balcão). Nenhum total/status do pedido em si depende disso.
       const { data, error } = await supabase
         .from('pedidos_cardapio')
-        .select('*, pedidos_cardapio_itens(*, locais(nome), lotes(numero_lote, data_validade)), vendas(financeiro_baixado, forma_pagamento, cpf_cliente, status_fiscal, nfe_url_pdf, nfe_erro_mensagem)')
+        .select('*, pedidos_cardapio_itens(*, locais(nome), lotes(numero_lote, data_validade)), vendas(financeiro_baixado, forma_pagamento, forma_pagamento_detalhes, cpf_cliente, status_fiscal, nfe_url_pdf, nfe_erro_mensagem)')
         .eq('empresa_id', empresaId)
         .eq('arquivado', false)
         .order('created_at', { ascending: true });
@@ -393,7 +393,7 @@ export default function PedidosCardapioPage() {
         // Recarrega o pedido para a tela e o cupom já mostrarem de onde sai cada item.
         const { data: fresco } = await supabase
           .from('pedidos_cardapio')
-          .select('*, pedidos_cardapio_itens(*, locais(nome), lotes(numero_lote, data_validade)), vendas(financeiro_baixado, forma_pagamento, cpf_cliente, status_fiscal, nfe_url_pdf, nfe_erro_mensagem)')
+          .select('*, pedidos_cardapio_itens(*, locais(nome), lotes(numero_lote, data_validade)), vendas(financeiro_baixado, forma_pagamento, forma_pagamento_detalhes, cpf_cliente, status_fiscal, nfe_url_pdf, nfe_erro_mensagem)')
           .eq('id', pedido.id)
           .maybeSingle();
         if (fresco) pedidoAtual = fresco;
@@ -450,7 +450,7 @@ export default function PedidosCardapioPage() {
     try {
       const { data, error } = await supabase
         .from('pedidos_cardapio')
-        .select('*, pedidos_cardapio_itens(*, locais(nome), lotes(numero_lote, data_validade)), vendas(financeiro_baixado, forma_pagamento, cpf_cliente, status_fiscal, nfe_url_pdf, nfe_erro_mensagem)')
+        .select('*, pedidos_cardapio_itens(*, locais(nome), lotes(numero_lote, data_validade)), vendas(financeiro_baixado, forma_pagamento, forma_pagamento_detalhes, cpf_cliente, status_fiscal, nfe_url_pdf, nfe_erro_mensagem)')
         .eq('empresa_id', empresaId)
         .eq('arquivado', true)
         .order('created_at', { ascending: false })
@@ -557,6 +557,7 @@ export default function PedidosCardapioPage() {
         taxa_motoboy: Number(pedido.taxa_entrega || 0),
         desconto: Number(pedido.desconto_aplicado || 0),
         forma_pagamento: pedido.vendas?.forma_pagamento || pedido.forma_pagamento_online || 'dinheiro',
+        forma_pagamento_detalhes: pedido.vendas?.forma_pagamento_detalhes || null,
         cpf_cliente: pedido.vendas?.cpf_cliente || null,
       };
 
