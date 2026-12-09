@@ -108,6 +108,7 @@ export default function PedidosBalcaoPage() {
   const rascunhoAplicado = useRef(false);
 
   // dialogs
+  const [abaMobile, setAbaMobile] = useState('catalogo'); // celular: uma coluna por vez ('catalogo' | 'pedido')
   const [dlg, setDlg] = useState(null); // 'entrega' | 'pagamento' | 'cpf' | 'agendar' | 'obs' | 'ajuste'
   // Ajustar valor (desconto): tipo 'valor' (R$), 'percentual' (%) ou 'cupom'. Só vale depois de "Aplicar".
   const [ajuste, setAjuste] = useState(null); // { tipo, valor, codigo }
@@ -702,7 +703,7 @@ export default function PedidosBalcaoPage() {
     }
     return (
       <div className="flex-1 flex min-h-0">
-        <aside className="w-28 md:w-36 shrink-0 border-r border-gray-200 bg-white overflow-y-auto p-2" ref={navRef}>
+        <aside className="w-20 md:w-36 shrink-0 border-r border-gray-200 bg-white overflow-y-auto p-2" ref={navRef}>
           <p className="text-[11px] font-bold text-gray-700 mb-2">[ N ] Navegar</p>
           <div className="space-y-2">
             {secoes.map((s, idx) => (
@@ -761,9 +762,9 @@ export default function PedidosBalcaoPage() {
     <>
       <Helmet><title>Pedidos Balcão - Reddu</title></Helmet>
       <DashboardLayout>
-        <div className="flex h-[calc(100vh-3.5rem)] -m-4 md:-m-6 lg:-m-8 bg-gray-100 gap-3 p-3">
-          {/* Coluna esquerda: busca + catálogo */}
-          <div className="flex-1 min-w-0 flex flex-col bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+        <div className="flex h-[calc(100dvh-3.5rem)] -m-4 md:-m-6 lg:-m-8 bg-gray-100 gap-3 p-2 md:p-3">
+          {/* Coluna esquerda: busca + catálogo (no celular, é uma aba) */}
+          <div className={`${abaMobile === 'pedido' ? 'hidden' : 'flex'} md:flex flex-1 min-w-0 flex-col bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden relative`}>
             <div className="flex items-center gap-2 p-3 border-b border-gray-200">
               <div className="flex items-center gap-2 mr-1">
                 <ShoppingBag className="h-5 w-5 text-red-600" />
@@ -782,12 +783,23 @@ export default function PedidosBalcaoPage() {
               <Link to="/dashboard/pedidos-agendados" className="text-xs font-semibold text-red-600 hover:underline whitespace-nowrap">Pedidos Agendados</Link>
             </div>
             {conteudo}
+            {/* Celular: barra fixa para ir ao pedido */}
+            <button
+              type="button"
+              onClick={() => setAbaMobile('pedido')}
+              data-testid="ver-pedido-mobile"
+              className="md:hidden shrink-0 h-12 px-4 bg-red-600 text-white font-bold text-sm flex items-center justify-between"
+            >
+              <span>Ver pedido · {cart.reduce((n, c) => n + c.quantidade, 0) + congelados.reduce((n, c) => n + c.quantidade, 0)} item(ns)</span>
+              <span>{formatPreco(total)}</span>
+            </button>
           </div>
 
-          {/* Coluna direita: pedido */}
-          <div className="w-[340px] lg:w-[380px] shrink-0 flex flex-col bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+          {/* Coluna direita: pedido (no celular, é uma aba) */}
+          <div className={`${abaMobile === 'catalogo' ? 'hidden' : 'flex'} md:flex w-full md:w-[340px] lg:w-[380px] md:shrink-0 min-w-0 flex-col bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden`}>
             <div className="flex items-center justify-between bg-gray-200 px-3 py-2 text-xs font-bold text-gray-800">
-              <span>Itens do pedido</span>
+              <button type="button" onClick={() => setAbaMobile('catalogo')} data-testid="voltar-catalogo-mobile" className="md:hidden h-8 px-2 -ml-1 rounded bg-white border border-gray-300 text-gray-800">← Itens</button>
+              <span className="hidden md:inline">Itens do pedido</span>
               <span>Subtotal</span>
             </div>
 
