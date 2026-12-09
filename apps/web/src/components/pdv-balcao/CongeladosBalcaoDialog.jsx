@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, Search, ImageOff } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Search, ImageOff, Check } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/lib/customSupabaseClient';
-import { agruparProdutos, formatarValidade } from '@/utils/congeladosBalcao';
+import { agruparProdutos, formatarValidade, subtotalCongelados } from '@/utils/congeladosBalcao';
 
 const formatPreco = (v, casas = 2) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: casas });
 
@@ -17,6 +17,8 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
   const [erro, setErro] = useState('');
   const [busca, setBusca] = useState('');
   const [produtoAberto, setProdutoAberto] = useState(null);
+  const [aviso, setAviso] = useState(null); // confirmação rápida do que acabou de entrar no pedido
+  const timerAviso = useRef(null);
 
   useEffect(() => {
     if (!aberto || !empresaId) return undefined;
@@ -58,7 +60,20 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
   const qtdNoCarrinho = (loteId) => linhas.find((l) => l.lote_id === loteId)?.quantidade || 0;
   const casas = tipo === 'bandeja' ? 2 : 3;
 
-  const escolher = (produto, lote) => onAdicionar(produto, lote);
+  const totalUnidades = linhas.reduce((n, l) => n + Number(l.quantidade || 0), 0);
+  const qtdDoProduto = (p) => p.lotes.reduce((n, l) => n + qtdNoCarrinho(l.id), 0);
+  useEffect(() => () => clearTimeout(timerAviso.current), []);
+  const escolher = (produto, lote) => {
+    // Só confirma se o item entrou de fato (o lote pode estar sem saldo): compara com o que já havia no pedido.
+    const antes = qtdNoCarrinho(lote.id);
+    const totalProduto = qtdDoProduto(produto);
+    onAdicionar(produto, lote);
+    if (antes < lote.quantidade_disponivel && Number(produto.preco) > 0) {
+      setAviso({ nome: produto.nome, n: totalProduto + 1 });
+      clearTimeout(timerAviso.current);
+      timerAviso.current = setTimeout(() => setAviso(null), 1600);
+    }
+  };
   const clicarProduto = (p) => {
     if (p.lotes.length === 1) escolher(p, p.lotes[0]);
     else setProdutoAberto((atual) => (atual === p.id ? null : p.id));
@@ -66,7 +81,7 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
 
   return (
     <Dialog open={aberto} onOpenChange={(o) => !o && onFechar()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" data-testid="dlg-congelados">
+      <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0" data-testid="dlg-congelados">
         <DialogHeader>
           <DialogTitle>Congelados</DialogTitle>
           <DialogDescription>Escolha o produto e o lote (validade). Cada clique soma 1 unidade; ajuste a quantidade no pedido.</DialogDescription>
@@ -101,7 +116,7 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
           <ul className="space-y-2">
             {produtos.map((p) => (
               <li key={p.id} className="border border-gray-200 rounded">
-                <button type="button" onClick={() => clicarProduto(p)} data-testid={`prod-${p.id}`} className="w-full flex items-center gap-3 p-2 text-left hover:bg-gray-50">
+                <button type="button" onClick={() => clicarProduto(p)} data-testid={`prod-${p.id}`} className={`w-full flex items-center gap-3 p-2 text-left ${qtdDoProduto(p) > 0 ? 'bg-sky-50 hover:bg-sky-100' : 'hover:bg-gray-50'}`}>
                   <div className="h-10 w-10 rounded bg-gray-100 overflow-hidden flex items-center justify-center shrink-0">
                     {p.imagem_url ? <img src={p.imagem_url} alt="" className="h-full w-full object-cover" loading="lazy" /> : <ImageOff className="h-4 w-4 text-gray-300" />}
                   </div>
@@ -109,6 +124,11 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
                     <span className="block text-sm font-semibold text-gray-900 truncate">{p.nome}</span>
                     <span className="block text-xs text-gray-500">{p.lotes.length} lote(s) · {p.total_estoque} em estoque</span>
                   </span>
+                  {qtdDoProduto(p) > 0 && (
+                    <span data-testid={`no-pedido-${p.id}`} className="shrink-0 inline-flex items-center gap-1 rounded-full bg-sky-600 text-white text-xs font-bold px-2 py-1">
+                      <Check className="h-3 w-3" /> {qtdDoProduto(p)}
+                    </span>
+                  )}
                   <span className="text-sm font-bold text-gray-900 whitespace-nowrap">{formatPreco(p.preco, casas)}</span>
                 </button>
                 {(produtoAberto === p.id) && (
@@ -119,7 +139,7 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
                       return (
                         <li key={l.id}>
                           <button type="button" disabled={semSaldo} onClick={() => escolher(p, l)} data-testid={`lote-${l.id}`}
-                            className="w-full flex items-center justify-between px-3 py-2 text-sm text-left hover:bg-red-50 disabled:opacity-40 disabled:hover:bg-transparent">
+                            className={`w-full flex items-center justify-between px-3 py-2 text-sm text-left hover:bg-red-50 disabled:opacity-60 disabled:hover:bg-transparent ${noCarrinho > 0 ? 'bg-sky-50' : ''}`}>
                             <span>Lote {l.numero_lote} · validade {formatarValidade(l.data_validade)}</span>
                             <span className="text-xs text-gray-600">{l.quantidade_disponivel - noCarrinho} disponível{noCarrinho > 0 ? ` (${noCarrinho} no pedido)` : ''}</span>
                           </button>
@@ -132,6 +152,23 @@ export default function CongeladosBalcaoDialog({ aberto, onFechar, empresaId, li
             ))}
           </ul>
         )}
+
+        <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-3 bg-white border-t border-gray-200 flex items-center gap-3" data-testid="rodape-congelados">
+          <div className="flex-1 min-w-0 text-sm">
+            {aviso ? (
+              <p className="font-semibold text-emerald-700 truncate" data-testid="aviso-adicionado" role="status">
+                <Check className="inline h-4 w-4 mr-1" />Adicionada: {aviso.nome} (total {aviso.n})
+              </p>
+            ) : totalUnidades > 0 ? (
+              <p className="text-gray-800"><span className="font-bold">{totalUnidades}</span> no pedido · {formatPreco(subtotalCongelados(linhas))}</p>
+            ) : (
+              <p className="text-gray-500">Nenhum congelado adicionado ainda.</p>
+            )}
+          </div>
+          <button type="button" onClick={onFechar} data-testid="concluir-congelados" className="h-10 px-5 rounded bg-red-600 hover:bg-red-700 text-white text-sm font-bold">
+            {totalUnidades > 0 ? 'Concluir' : 'Fechar'}
+          </button>
+        </div>
       </DialogContent>
     </Dialog>
   );
