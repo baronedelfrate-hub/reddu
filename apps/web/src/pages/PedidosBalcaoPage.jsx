@@ -1006,7 +1006,7 @@ export default function PedidosBalcaoPage() {
           </div>
         </div>
 
-        <CongeladosBalcaoDialog aberto={dlgCongelados} onFechar={() => setDlgCongelados(false)} empresaId={empresaId} linhas={congelados} onAdicionar={adicionarCongelado} />
+        <CongeladosBalcaoDialog aberto={dlgCongelados} onFechar={() => setDlgCongelados(false)} empresaId={empresaId} linhas={congelados} onAdicionar={adicionarCongelado} onDefinirQuantidade={definirQtdCongelado} />
 
         {/* Customizador de combo / adicionais */}
         <Dialog open={!!comboAberto} onOpenChange={(o) => !o && setComboAberto(null)}>
