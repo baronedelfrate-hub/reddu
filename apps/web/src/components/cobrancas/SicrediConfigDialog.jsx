@@ -11,7 +11,7 @@ const ESPECIES = [
   ['DUPLICATA_MERCANTIL_INDICACAO', 'Duplicata mercantil'], ['DUPLICATA_SERVICO_INDICACAO', 'Duplicata de serviço'],
   ['RECIBO', 'Recibo'], ['NOTA_DEBITO', 'Nota de débito'], ['NOTA_PROMISSORIA', 'Nota promissória'], ['OUTROS', 'Outros'],
 ];
-const VAZIO = { ambiente: 'sandbox', cooperativa: '', posto: '', codigo_beneficiario: '', x_api_key: '', codigo_acesso: '', tipo_cobranca: 'NORMAL', especie_documento: 'DUPLICATA_MERCANTIL_INDICACAO' };
+const VAZIO = { ambiente: 'sandbox', cooperativa: '', posto: '', codigo_beneficiario: '', x_api_key: '', codigo_acesso: '', tipo_cobranca: 'NORMAL', especie_documento: 'DUPLICATA_MERCANTIL_INDICACAO', multa_percentual: '', juros_mensal_percentual: '' };
 const selectCls = 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
 
 // Configuração do Sicredi. Os segredos (chave da API e código de acesso) são digitados aqui,
@@ -27,7 +27,9 @@ export default function SicrediConfigDialog({ aberto, onFechar, status, onSalvo 
     if (!aberto) return;
     setResultado(null);
     setF(status?.configurado
-      ? { ...VAZIO, ambiente: status.ambiente, cooperativa: status.cooperativa, posto: status.posto, codigo_beneficiario: status.codigo_beneficiario, tipo_cobranca: status.tipo_cobranca, especie_documento: status.especie_documento }
+      ? { ...VAZIO, ambiente: status.ambiente, cooperativa: status.cooperativa, posto: status.posto, codigo_beneficiario: status.codigo_beneficiario, tipo_cobranca: status.tipo_cobranca, especie_documento: status.especie_documento,
+          multa_percentual: status.multa_percentual != null ? String(status.multa_percentual).replace('.', ',') : '',
+          juros_mensal_percentual: status.juros_mensal_percentual != null ? String(status.juros_mensal_percentual).replace('.', ',') : '' }
       : VAZIO);
   }, [aberto, status]);
 
@@ -100,6 +102,17 @@ export default function SicrediConfigDialog({ aberto, onFechar, status, onSalvo 
               </select>
             </div>
           </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="sic-multa" className="text-xs text-gray-900">Multa após o vencimento (%)</Label>
+              <Input id="sic-multa" inputMode="decimal" placeholder="Ex.: 2 (vazio = não cobra)" value={f.multa_percentual} onChange={(e) => set('multa_percentual')(e.target.value.replace(/[^\d.,]/g, ''))} />
+            </div>
+            <div>
+              <Label htmlFor="sic-juros" className="text-xs text-gray-900">Juros ao mês (%)</Label>
+              <Input id="sic-juros" inputMode="decimal" placeholder="Ex.: 1 (vazio = não cobra)" value={f.juros_mensal_percentual} onChange={(e) => set('juros_mensal_percentual')(e.target.value.replace(/[^\d.,]/g, ''))} />
+            </div>
+          </div>
+          <p className="text-xs text-gray-500">Valem para todos os boletos emitidos daqui para frente e são cobrados só depois do vencimento. Boletos já emitidos não mudam.</p>
           <button type="button" className="text-xs text-sky-700 underline" onClick={exemploTeste} data-testid="sic-exemplo">Preencher com os dados públicos de teste do Sicredi</button>
           <p className="text-xs text-gray-500">No teste ainda falta colar a chave da API do seu portal do desenvolvedor.</p>
           {resultado && <div className={`rounded-lg border p-2 text-sm ${resultado.ok ? 'border-green-200 bg-green-50 text-green-700' : 'border-red-200 bg-red-50 text-red-700'}`} data-testid="sic-resultado">{resultado.msg}</div>}
