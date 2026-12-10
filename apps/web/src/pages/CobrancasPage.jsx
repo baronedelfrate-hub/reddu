@@ -410,7 +410,7 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
 
         {/* Nova / editar cobrança */}
         <Dialog open={!!dlgCobranca} onOpenChange={(o) => !o && setDlgCobranca(null)}>
-          <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-h-[90dvh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0 [&_.grid>*]:min-w-0">
             {dlgCobranca && (() => {
               const f = dlgCobranca.form;
               const set = (k) => (v) => setDlgCobranca((d) => ({ ...d, form: { ...d.form, [k]: v } }));
@@ -424,7 +424,7 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
                     <div>
                       <Label htmlFor="cb-cliente" className="text-gray-900 text-xs">Cliente</Label>
                       <div className="flex gap-2">
-                        <select id="cb-cliente" className="flex-1 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm" value={f.cliente_id} onChange={(e) => set('cliente_id')(e.target.value)} data-testid="form-cliente">
+                        <select id="cb-cliente" className="min-w-0 flex-1 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm" value={f.cliente_id} onChange={(e) => set('cliente_id')(e.target.value)} data-testid="form-cliente">
                           <option value="">Escolha o cliente</option>
                           {clientes.map((c) => <option key={c.id} value={c.id}>{c.razao_social} — {formatarDocumento(c.documento)}</option>)}
                         </select>
@@ -458,7 +458,7 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
 
         {/* Novo / editar cliente */}
         <Dialog open={!!dlgCliente} onOpenChange={(o) => !o && setDlgCliente(null)}>
-          <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-h-[90dvh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0 [&_.grid>*]:min-w-0">
             {dlgCliente && (() => {
               const f = dlgCliente.form;
               const set = (k) => (v) => setDlgCliente((d) => ({ ...d, form: { ...d.form, [k]: v } }));
