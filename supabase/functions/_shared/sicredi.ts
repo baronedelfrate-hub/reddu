@@ -25,6 +25,8 @@ export type ConfigSicredi = {
   codigo_acesso: string | null;
   tipo_cobranca: 'NORMAL' | 'HIBRIDO';
   especie_documento: string;
+  multa_percentual?: number | null;
+  juros_mensal_percentual?: number | null;
   access_token: string | null;
   access_expira_em: string | null;
   refresh_token: string | null;
@@ -181,6 +183,11 @@ export function montarBoleto(cfg: ConfigSicredi, d: DadosBoleto) {
   };
   const inf = (d.informativos ?? []).map((s) => corta(s, 80)).filter(Boolean).slice(0, 5);
   const men = (d.mensagens ?? []).map((s) => corta(s, 80)).filter(Boolean).slice(0, 4);
+  // multa e juros padrão da empresa (sem data de início: o Sicredi começa a cobrar depois do vencimento e o boleto híbrido continua valendo)
+  const multa = Number(cfg.multa_percentual);
+  if (multa > 0) { corpo.tipoMulta = 'PERCENTUAL'; corpo.multa = Math.round(multa * 100) / 100; }
+  const juros = Number(cfg.juros_mensal_percentual);
+  if (juros > 0) { corpo.tipoJuros = 'PERCENTUAL'; corpo.tipoJurosPercentual = 'MENSAL'; corpo.juros = Math.round(juros * 100) / 100; }
   if (inf.length) corpo.informativos = inf;
   if (men.length) corpo.mensagens = men;
   return corpo;

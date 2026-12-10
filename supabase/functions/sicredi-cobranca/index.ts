@@ -75,6 +75,7 @@ Deno.serve(async (req) => {
         configurado: true, ambiente: cfg.ambiente, cooperativa: cfg.cooperativa, posto: cfg.posto,
         codigo_beneficiario: cfg.codigo_beneficiario, tem_chave: !!cfg.x_api_key, tem_codigo_acesso: !!cfg.codigo_acesso,
         tipo_cobranca: cfg.tipo_cobranca, especie_documento: cfg.especie_documento,
+        multa_percentual: cfg.multa_percentual ?? null, juros_mensal_percentual: cfg.juros_mensal_percentual ?? null,
         pronto: !!cfg.x_api_key && !!cfg.codigo_acesso,
       });
     }
@@ -95,6 +96,18 @@ Deno.serve(async (req) => {
       const especie = String(body.especie_documento ?? 'DUPLICATA_MERCANTIL_INDICACAO');
       if (!ESPECIES.includes(especie)) return jsonResponse({ error: 'Espécie de documento inválida.' }, 400);
 
+      // multa/juros: vazio = não cobra; senão número entre 0,01 e 20 (percentual)
+      const percentual = (v: unknown): number | null | 'invalido' => {
+        if (v === null || v === undefined || String(v).trim() === '') return null;
+        const n = Number(String(v).replace(',', '.'));
+        if (!Number.isFinite(n) || n < 0 || n > 20) return 'invalido';
+        return n === 0 ? null : Math.round(n * 100) / 100;
+      };
+      const multaPct = percentual(body.multa_percentual);
+      const jurosPct = percentual(body.juros_mensal_percentual);
+      if (multaPct === 'invalido') return jsonResponse({ error: 'A multa deve ser um percentual entre 0 e 20.' }, 400);
+      if (jurosPct === 'invalido') return jsonResponse({ error: 'Os juros devem ser um percentual ao mês entre 0 e 20.' }, 400);
+
       const atual = await carregarConfig(svc, empresaId);
       const chave = typeof body.x_api_key === 'string' ? body.x_api_key.trim() : '';
       const acesso = typeof body.codigo_acesso === 'string' ? body.codigo_acesso.trim() : '';
@@ -105,7 +118,7 @@ Deno.serve(async (req) => {
         || atual.codigo_beneficiario !== beneficiario || !!chave || !!acesso;
       const linha: Record<string, unknown> = {
         empresa_id: empresaId, ambiente, cooperativa, posto, codigo_beneficiario: beneficiario,
-        tipo_cobranca: tipo, especie_documento: especie, updated_at: new Date().toISOString(),
+        tipo_cobranca: tipo, especie_documento: especie, multa_percentual: multaPct, juros_mensal_percentual: jurosPct, updated_at: new Date().toISOString(),
       };
       if (chave) linha.x_api_key = chave;
       if (acesso) linha.codigo_acesso = acesso;
