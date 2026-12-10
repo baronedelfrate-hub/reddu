@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { motion, AnimatePresence } from 'framer-motion';
 import AlertsBell from '@/components/AlertsBell';
 import StatusRapidoBar from '@/components/StatusRapidoBar';
+import ResumoPedidosHeader from '@/components/ResumoPedidosHeader';
 import WhatsappAtalho from '@/components/WhatsappAtalho';
 import AgendadosAlertas from '@/components/AgendadosAlertas';
 import AtendenteAlerta from '@/components/AtendenteAlerta';
@@ -884,6 +885,7 @@ export default function DashboardLayout({ children }) {
               <span className="font-semibold text-[var(--color-primary)]">{empresaNome || 'reddu'}</span>
             </div>
             <div className="flex items-center gap-2">
+              <ResumoPedidosHeader compacto empresaId={empresaId} podePedidos={itemLiberado('/dashboard/cardapio/pedidos')} podeAgendados={itemLiberado('/dashboard/pedidos-agendados')} />
               <StatusRapidoBar />
               {itemLiberado('/dashboard/whatsapp/conversas') && <WhatsappAtalho empresaId={empresaId} />}
               <AlertsBell empresaId={empresaId} />
@@ -894,6 +896,7 @@ export default function DashboardLayout({ children }) {
               visível em qualquer tela, sem precisar de um cabeçalho grande
               (o menu lateral já cobre a navegação principal). */}
           <header className="hidden lg:flex items-center justify-end gap-3 bg-white border-b border-gray-200 px-6 py-2 shrink-0 min-h-[52px] w-full">
+            <ResumoPedidosHeader empresaId={empresaId} podePedidos={itemLiberado('/dashboard/cardapio/pedidos')} podeAgendados={itemLiberado('/dashboard/pedidos-agendados')} />
             <StatusRapidoBar />
             {itemLiberado('/dashboard/whatsapp/conversas') && <WhatsappAtalho empresaId={empresaId} />}
             <AlertsBell empresaId={empresaId} />
