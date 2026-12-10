@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '@/lib/customSupabaseClient';
 
@@ -14,12 +14,16 @@ const ROTA_PDV = '/dashboard/pdv-rapido'; // lá já existe a faixa grande (com 
 const STATUS_ATIVOS = ['PENDENTE', 'CONFIRMADO', 'EM_PREPARO', 'PRONTO'];
 
 // Cada tela monta o layout de novo ao navegar; o que já foi visto precisa sobreviver a isso.
-const memoria = { conhecidos: null, novos: new Set(), empresaId: null, ativoPorEmpresa: {} };
+const memoria = { conhecidos: null, novos: new Set(), empresaId: null, ativoPorEmpresa: {}, ultimoBeep: 0 };
 
 const hojeBR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 const diaBR = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(iso));
 
+// O layout monta o resumo duas vezes (desktop e celular): o som é um só.
 const beep = () => {
+  const agora = Date.now();
+  if (agora - memoria.ultimoBeep < 3000) return;
+  memoria.ultimoBeep = agora;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     [0, 0.25].forEach((t, i) => {
@@ -53,6 +57,9 @@ export default function ResumoPedidosHeader({ empresaId, podePedidos, podeAgenda
   const location = useLocation();
   const [ativo, setAtivo] = useState(() => memoria.ativoPorEmpresa[empresaId] ?? false);
   const [r, setR] = useState(null);
+  // O layout monta o cabeçalho do desktop e o do celular ao mesmo tempo (um escondido por CSS): cada instância
+  // precisa do seu próprio canal, senão a segunda tenta assinar um canal que já existe e a página quebra.
+  const idCanal = useRef(`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
   const [temNovoNaoVisto, setTemNovoNaoVisto] = useState(() => memoria.novos.size > 0);
   const naTelaDePedidos = location.pathname.startsWith(ROTA_PEDIDOS);
   const naPdv = location.pathname.startsWith(ROTA_PDV);
@@ -93,10 +100,14 @@ export default function ResumoPedidosHeader({ empresaId, podePedidos, podeAgenda
     if (!rodando) return undefined;
     buscar();
     const t = setInterval(buscar, 15000);
-    const canal = supabase.channel(`resumo_pedidos_header_${empresaId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_cardapio', filter: `empresa_id=eq.${empresaId}` }, () => buscar())
-      .subscribe();
-    return () => { clearInterval(t); supabase.removeChannel(canal); };
+    // Tempo real é um bônus (o resumo também atualiza a cada 15 s): se falhar, nunca pode derrubar a tela.
+    let canal = null;
+    try {
+      canal = supabase.channel(`resumo_pedidos_header_${empresaId}_${idCanal.current}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_cardapio', filter: `empresa_id=eq.${empresaId}` }, () => buscar())
+        .subscribe();
+    } catch (e) { console.warn('Resumo de pedidos: tempo real indisponível', e?.message); }
+    return () => { clearInterval(t); try { if (canal) supabase.removeChannel(canal); } catch (e) { /* ignore */ } };
   }, [rodando, buscar, empresaId]);
 
   // quem já está olhando a tela de pedidos viu os novos
