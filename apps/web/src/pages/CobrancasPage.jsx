@@ -10,7 +10,9 @@ import { Label } from '@/components/ui/label';
 import { consultarCnpj } from '@/utils/cnpj';
 import { buscarCep, formatarCep, soDigitosCep } from '@/utils/cep';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Wallet, Plus, Loader2, Search, Download, Copy, ExternalLink, CheckCircle2, XCircle, Pencil, Users, Trash2 } from 'lucide-react';
+import { Wallet, Plus, Loader2, Search, Download, Copy, ExternalLink, CheckCircle2, XCircle, Pencil, Users, Trash2, Landmark, RefreshCw, FileText, Settings } from 'lucide-react';
+import { sicredi, abrirPdfBase64 } from '@/services/sicredi';
+import SicrediConfigDialog from '@/components/cobrancas/SicrediConfigDialog';
 import { cnpjValido, documentoValido, formatarDocumento, soDigitos } from '@/utils/documentos';
 
 // Cobranças a clientes empresa (boletos). Primeira versão MANUAL: o boleto é emitido no internet banking e
@@ -39,7 +41,7 @@ const situacaoDe = (c, hoje) => {
 };
 
 export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
-  const { empresaId, user } = useAuth();
+  const { empresaId, user, isAdmin } = useAuth();
   const { toast } = useToast();
   const [aba, setAba] = useState(abaInicial);
   const [buscandoCep, setBuscandoCep] = useState(false);
@@ -58,6 +60,9 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
   const [dlgCliente, setDlgCliente] = useState(null); // { id?, form, aoSalvar? }
   const [dlgPago, setDlgPago] = useState(null); // { cobranca, pago_em, valor_pago, forma }
   const [salvando, setSalvando] = useState(false);
+  const [sicStatus, setSicStatus] = useState(null);
+  const [dlgSicredi, setDlgSicredi] = useState(false);
+  const [sicOcupado, setSicOcupado] = useState(''); // id da cobrança (ou 'sync') em andamento
   const hoje = hojeISO();
 
   const carregar = useCallback(async () => {
@@ -238,6 +243,27 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
     carregar();
   };
 
+  const carregarSicredi = useCallback(async () => {
+    try { setSicStatus(await sicredi.status()); } catch { setSicStatus({ configurado: false }); }
+  }, []);
+  useEffect(() => { if (empresaId) carregarSicredi(); }, [empresaId, carregarSicredi]);
+
+  const sicredoPronto = !!sicStatus?.pronto;
+  const comSicredi = async (chave, tarefa, sucesso) => {
+    setSicOcupado(chave);
+    try { const r = await tarefa(); if (sucesso) toast({ title: typeof sucesso === 'function' ? sucesso(r) : sucesso }); await carregar(); return r; }
+    catch (e) { toast({ title: 'Sicredi', description: e.message, variant: 'destructive' }); return null; }
+    finally { setSicOcupado(''); }
+  };
+  const emitirBoleto = (c) => comSicredi(c.id, () => sicredi.emitirBoleto(c.id), 'Boleto emitido no Sicredi');
+  const verBoleto = (c) => comSicredi(c.id, async () => { const r = await sicredi.segundaVia(c.id); abrirPdfBase64(r.base64); return r; });
+  const cancelarBoleto = (c) => {
+    if (!window.confirm('Cancelar este boleto no Sicredi? A cobrança também será cancelada.')) return;
+    comSicredi(c.id, () => sicredi.cancelarBoleto(c.id), 'Boleto cancelado no Sicredi');
+  };
+  const atualizarPagamentos = () => comSicredi('sync', () => sicredi.sincronizarPagamentos(3),
+    (r) => (r.baixadas > 0 ? `${r.baixadas} cobrança(s) marcada(s) como paga(s)` : 'Nenhum pagamento novo'));
+
   const copiar = async (texto, titulo) => {
     try { await navigator.clipboard.writeText(texto); toast({ title: titulo }); }
     catch { toast({ title: 'Não foi possível copiar', description: texto, variant: 'destructive' }); }
@@ -279,6 +305,8 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
           </div>
           <div className="flex gap-2 flex-wrap">
             <Button variant="outline" size="sm" onClick={() => abrirCliente()} className="gap-1.5" data-testid="btn-novo-cliente"><Users className="h-4 w-4" /> Novo cliente</Button>
+            {isAdmin?.() && <Button variant="outline" size="sm" onClick={() => setDlgSicredi(true)} className="gap-1.5" data-testid="btn-config-sicredi"><Settings className="h-4 w-4" /> Sicredi</Button>}
+            {sicredoPronto && <Button variant="outline" size="sm" onClick={atualizarPagamentos} disabled={sicOcupado === 'sync'} className="gap-1.5" data-testid="btn-sync-sicredi">{sicOcupado === 'sync' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Atualizar pagamentos</Button>}
             <Button size="sm" onClick={() => abrirCobranca()} className="gap-1.5" data-testid="btn-nova-cobranca"><Plus className="h-4 w-4" /> Nova cobrança</Button>
           </div>
         </div>
@@ -332,12 +360,15 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
                           <tr key={c.id} className="border-b last:border-0" data-testid="linha-cobranca">
                             <td className="px-3 py-2 whitespace-nowrap">{fmtData(c.vencimento)}</td>
                             <td className="px-3 py-2"><p className="font-medium text-gray-900">{cli?.razao_social || '—'}</p><p className="text-xs text-gray-500">{formatarDocumento(cli?.documento)}</p></td>
-                            <td className="px-3 py-2"><p>{c.descricao}</p><p className="text-xs text-gray-400">{[`Cobrança ${c.numero}`, c.numero_documento && `Boleto ${c.numero_documento}`, c.pedido_ref && `Pedido ${c.pedido_ref}`].filter(Boolean).join(' · ')}</p></td>
+                            <td className="px-3 py-2"><p>{c.descricao}</p><p className="text-xs text-gray-400">{[`Cobrança ${c.numero}`, c.numero_documento && `Boleto ${c.numero_documento}${c.provedor_ambiente === 'sandbox' ? ' (teste)' : ''}`, c.pedido_ref && `Pedido ${c.pedido_ref}`].filter(Boolean).join(' · ')}</p></td>
                             <td className="px-3 py-2 text-right whitespace-nowrap font-medium">{fmtMoeda(c.valor)}</td>
                             <td className="px-3 py-2"><span className={`text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${sit.cls}`} data-testid="situacao">{sit.rotulo}</span></td>
                             <td className="px-3 py-2 text-right whitespace-nowrap">
                               <div className="inline-flex gap-1">
                                 {c.status === 'aberto' && <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setDlgPago({ cobranca: c, pago_em: hoje, valor_pago: Number(c.valor).toFixed(2).replace('.', ','), forma: 'boleto' })} data-testid="btn-pago"><CheckCircle2 className="h-3 w-3" /> Pago</Button>}
+                                {sicredoPronto && c.status === 'aberto' && !c.provedor_id && <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" disabled={sicOcupado === c.id} onClick={() => emitirBoleto(c)} data-testid="btn-emitir-boleto">{sicOcupado === c.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Landmark className="h-3 w-3" />} Emitir boleto</Button>}
+                                {sicredoPronto && c.provedor === 'sicredi' && c.provedor_id && <Button size="sm" variant="outline" className="h-7 px-2" title="Ver o boleto (PDF)" aria-label="Ver o boleto em PDF" disabled={sicOcupado === c.id} onClick={() => verBoleto(c)} data-testid="btn-ver-boleto"><FileText className="h-3 w-3" /></Button>}
+                                {sicredoPronto && c.provedor === 'sicredi' && c.provedor_id && c.status === 'aberto' && <Button size="sm" variant="outline" className="h-7 px-2 text-xs text-red-600" disabled={sicOcupado === c.id} onClick={() => cancelarBoleto(c)} data-testid="btn-cancelar-boleto">Cancelar boleto</Button>}
                                 {c.linha_digitavel && <Button size="sm" variant="outline" className="h-7 px-2" title="Copiar a linha digitável" aria-label="Copiar linha digitável" onClick={() => copiar(c.linha_digitavel, 'Linha digitável copiada')}><Copy className="h-3 w-3" /></Button>}
                                 {c.url_boleto && <a href={c.url_boleto} target="_blank" rel="noopener noreferrer" title="Abrir o boleto"><Button size="sm" variant="outline" className="h-7 px-2" aria-label="Abrir o boleto"><ExternalLink className="h-3 w-3" /></Button></a>}
                                 {c.status !== 'cancelado' && <Button size="sm" variant="outline" className="h-7 px-2" title="Editar" aria-label="Editar" onClick={() => abrirCobranca(c)}><Pencil className="h-3 w-3" /></Button>}
@@ -508,6 +539,8 @@ export default function CobrancasPage({ abaInicial = 'cobrancas' }) {
         </Dialog>
 
         {/* Marcar como paga */}
+        <SicrediConfigDialog aberto={dlgSicredi} onFechar={() => setDlgSicredi(false)} status={sicStatus} onSalvo={carregarSicredi} />
+
         <Dialog open={!!dlgPago} onOpenChange={(o) => !o && setDlgPago(null)}>
           <DialogContent>
             {dlgPago && (
