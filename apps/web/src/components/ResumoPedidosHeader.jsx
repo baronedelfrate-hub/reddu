@@ -41,13 +41,19 @@ const ehAgendado = (p) => !!p.data_agendamento || p.origem === 'balcao';
 
 // Conta o que cada bloco mostra. Exportado para teste.
 export function resumirPedidos(lista, hoje = hojeBR()) {
-  const r = { novos: 0, preparo: 0, prontos: 0, agendados: 0, agendadosHoje: 0, idsNovos: [] };
+  // Agendados = tudo que a tela Pedidos Agendados mostra: pendentes agendados/do Balcão, tanto
+  // "aguardando aceite" quanto "aceitos" (esperando a hora de produzir). Ao iniciar a produção
+  // o pedido passa a contar em "Preparo".
+  const r = { novos: 0, preparo: 0, prontos: 0, agendados: 0, aguardandoAceite: 0, agendadosHoje: 0, idsNovos: [] };
   for (const p of lista) {
     if (p.status === 'PENDENTE') {
-      if (ehAgendado(p)) { if (!p.aceito_em) r.agendados += 1; } else { r.novos += 1; r.idsNovos.push(p.id); }
+      if (ehAgendado(p)) {
+        r.agendados += 1;
+        if (!p.aceito_em) r.aguardandoAceite += 1;
+        if (p.data_agendamento && diaBR(p.data_agendamento) === hoje) r.agendadosHoje += 1;
+      } else { r.novos += 1; r.idsNovos.push(p.id); }
     } else if (p.status === 'CONFIRMADO' || p.status === 'EM_PREPARO') r.preparo += 1;
     else if (p.status === 'PRONTO') r.prontos += 1;
-    if (p.data_agendamento && diaBR(p.data_agendamento) === hoje) r.agendadosHoje += 1;
   }
   return r;
 }
@@ -139,7 +145,7 @@ export default function ResumoPedidosHeader({ empresaId, podePedidos, podeAgenda
     );
   }
   if (podeAgendados) {
-    blocos.push({ chave: 'agendados', rotulo: 'Agendados', icone: '📅', n: r.agendados, cor: 'violet', rota: ROTA_AGENDADOS, extra: r.agendadosHoje > 0 ? `· ${r.agendadosHoje} hoje` : null });
+    blocos.push({ chave: 'agendados', rotulo: 'Agendados', icone: '📅', n: r.agendados, cor: r.aguardandoAceite > 0 ? 'amber' : 'violet', rota: ROTA_AGENDADOS, aguardando: r.aguardandoAceite, extra: [r.aguardandoAceite > 0 && `${r.aguardandoAceite} p/ aceitar`, r.agendadosHoje > 0 && `${r.agendadosHoje} hoje`].filter(Boolean).map((t) => `· ${t}`).join(' ') || null });
   }
   if (compacto && blocos.every((b) => b.n === 0 && !b.extra)) return null; // no celular só aparece quando há algo
 
@@ -163,7 +169,7 @@ export default function ResumoPedidosHeader({ empresaId, podePedidos, podeAgenda
             <button
               type="button" onClick={ir(b.rota, b.visto)} data-testid={`resumo-${b.chave}`}
               title={`${b.rotulo}: ${b.n}${b.extra ? ` ${b.extra}` : ''}`}
-              aria-label={`${b.rotulo}: ${b.n}${b.extra ? ` ${b.extra.replace('· ', '')}` : ''}`}
+              aria-label={`${b.rotulo}: ${b.n}${b.extra ? ` ${b.extra.replace(/· /g, '')}` : ''}`}
               className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-bold whitespace-nowrap transition-colors hover:brightness-95 ${cls}`}
             >
               <span aria-hidden="true">{b.icone}</span>
