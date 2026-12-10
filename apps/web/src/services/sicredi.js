@@ -11,6 +11,8 @@ export const sicredi = {
   segundaVia: (cobrancaId) => chamar({ action: 'segunda_via', cobranca_id: cobrancaId }),
   consultar: (cobrancaId) => chamar({ action: 'consultar', cobranca_id: cobrancaId }),
   cancelarBoleto: (cobrancaId) => chamar({ action: 'baixar_boleto', cobranca_id: cobrancaId }),
+  webhookStatus: () => chamar({ action: 'webhook_status' }),
+  registrarWebhook: () => chamar({ action: 'registrar_webhook' }),
   sincronizarPagamentos: (dias = 3) => chamar({ action: 'sincronizar_pagamentos', dias }),
 };
 

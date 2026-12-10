@@ -23,7 +23,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 import {
   ErroSicredi, type ConfigSicredi, garantirToken, carregarConfig, salvarTokens, montarBoleto, criarBoleto, pdfBoleto,
-  consultarBoleto, baixarBoleto, liquidadosDoDia, baixarCobrancasPagas,
+  consultarBoleto, baixarBoleto, liquidadosDoDia, baixarCobrancasPagas, consultarContratoWebhook, criarContratoWebhook,
 } from '../_shared/sicredi.ts';
 
 const corsHeaders = {
@@ -141,6 +141,27 @@ Deno.serve(async (req) => {
     if (action === 'testar_conexao') {
       await garantirToken(cfg, salvar);
       return jsonResponse({ ok: true, ambiente: cfg.ambiente });
+    }
+
+    // ----- aviso automático de pagamento (webhook): só existe em produção -----
+    if (action === 'webhook_status' || action === 'registrar_webhook') {
+      if (cfg.ambiente !== 'producao') return jsonResponse({ error: 'O aviso automático de pagamento só existe no ambiente de produção. No teste, use "Atualizar pagamentos".' }, 400);
+      if (action === 'registrar_webhook' && !ehAdmin) return jsonResponse({ error: 'Só o administrador pode ativar o aviso automático.' }, 403);
+      const token = await garantirToken(cfg, salvar);
+      const urlAviso = `${url}/functions/v1/sicredi-webhook`; // montada aqui no servidor; nunca vem da tela
+      let contrato = await consultarContratoWebhook(cfg, token);
+      let criado = false;
+      if (!contrato && action === 'registrar_webhook') {
+        try { contrato = await criarContratoWebhook(cfg, token, urlAviso); criado = true; }
+        catch (e) {
+          if (e instanceof ErroSicredi && /já existe|existente/i.test(e.message)) contrato = await consultarContratoWebhook(cfg, token);
+          else throw e;
+        }
+      }
+      return jsonResponse({
+        registrado: !!contrato, criado, url_correta: !!contrato && contrato.url === urlAviso,
+        contrato_status: contrato?.contratoStatus ?? null, url_status: contrato?.urlStatus ?? null,
+      });
     }
 
     if (action === 'sincronizar_pagamentos') {

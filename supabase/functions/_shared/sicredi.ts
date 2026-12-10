@@ -235,6 +235,44 @@ export async function baixarBoleto(cfg: ConfigSicredi, token: string, nossoNumer
   }), 'cancelar boleto');
 }
 
+// ----- contrato do webhook (aviso automático de pagamento) -----
+export type ContratoWebhook = { idContrato: string | null; url: string | null; urlStatus: string | null; contratoStatus: string | null; eventos: string[] };
+
+const lerContrato = (j: any): ContratoWebhook | null => {
+  const c = Array.isArray(j) ? j[0] : (Array.isArray(j?.items) ? j.items[0] : j);
+  if (!c || typeof c !== 'object' || !(c.idContrato || c.url)) return null;
+  return {
+    idContrato: c.idContrato ? String(c.idContrato) : null, url: c.url ? String(c.url) : null,
+    urlStatus: c.urlStatus ? String(c.urlStatus) : null, contratoStatus: c.contratoStatus ? String(c.contratoStatus) : null,
+    eventos: Array.isArray(c.eventos) ? c.eventos.map(String) : [],
+  };
+};
+
+export async function consultarContratoWebhook(cfg: ConfigSicredi, token: string, f: Fetcher = fetch): Promise<ContratoWebhook | null> {
+  const q = new URLSearchParams({ cooperativa: cfg.cooperativa, posto: cfg.posto, beneficiario: cfg.codigo_beneficiario });
+  try {
+    const r = await tratar(await chamar(f, `${baseUrl(cfg.ambiente)}/cobranca/boleto/v1/webhook/contratos/?${q}`, {
+      method: 'GET', headers: cabecalhosApi(cfg, token),
+    }), 'consultar webhook');
+    return lerContrato(await r.json().catch(() => null));
+  } catch (e) {
+    if (e instanceof ErroSicredi && e.status === 422 && /nenhum contrato/i.test(e.message)) return null; // ainda não existe
+    throw e;
+  }
+}
+
+export async function criarContratoWebhook(cfg: ConfigSicredi, token: string, url: string, f: Fetcher = fetch): Promise<ContratoWebhook | null> {
+  if (!/^https:\/\/[^\s]{4,250}$/.test(url)) throw new ErroSicredi(500, 'Endereço do aviso inválido (precisa ser https).');
+  const r = await tratar(await chamar(f, `${baseUrl(cfg.ambiente)}/cobranca/boleto/v1/webhook/contrato/`, {
+    method: 'POST', headers: cabecalhosApi(cfg, token),
+    body: JSON.stringify({
+      cooperativa: cfg.cooperativa, posto: cfg.posto, codBeneficiario: cfg.codigo_beneficiario,
+      eventos: ['LIQUIDACAO'], url, urlStatus: 'ATIVO', contratoStatus: 'ATIVO',
+    }),
+  }), 'registrar webhook');
+  return lerContrato(await r.json().catch(() => null));
+}
+
 export type Liquidacao = { nossoNumero: string; valorLiquidado: number; dataPagamento: string; tipoLiquidacao: string };
 
 // Boletos liquidados em um dia (todas as páginas). `dia` em AAAA-MM-DD.

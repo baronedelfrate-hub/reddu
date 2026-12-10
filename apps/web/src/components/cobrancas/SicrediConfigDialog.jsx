@@ -22,10 +22,12 @@ export default function SicrediConfigDialog({ aberto, onFechar, status, onSalvo 
   const [salvando, setSalvando] = useState(false);
   const [testando, setTestando] = useState(false);
   const [resultado, setResultado] = useState(null);
+  const [wh, setWh] = useState(null); // { carregando, registrado, url_correta, erro }
 
   useEffect(() => {
     if (!aberto) return;
     setResultado(null);
+    setWh(null);
     setF(status?.configurado
       ? { ...VAZIO, ambiente: status.ambiente, cooperativa: status.cooperativa, posto: status.posto, codigo_beneficiario: status.codigo_beneficiario, tipo_cobranca: status.tipo_cobranca, especie_documento: status.especie_documento,
           multa_percentual: status.multa_percentual != null ? String(status.multa_percentual).replace('.', ',') : '',
@@ -56,6 +58,16 @@ export default function SicrediConfigDialog({ aberto, onFechar, status, onSalvo 
     try { await sicredi.testarConexao(); setResultado({ ok: true, msg: 'Conexão com o Sicredi funcionando.' }); }
     catch (e) { setResultado({ ok: false, msg: e.message }); }
     finally { setTestando(false); }
+  };
+
+  const avisoDisponivel = !!status?.pronto && status?.ambiente === 'producao';
+  const avisoAutomatico = async (registrar) => {
+    setWh({ carregando: true });
+    try {
+      const r = await (registrar ? sicredi.registrarWebhook() : sicredi.webhookStatus());
+      setWh(r);
+      if (registrar && r.registrado) toast({ title: r.criado ? 'Aviso automático ativado' : 'O aviso automático já estava ativo' });
+    } catch (e) { setWh({ erro: e.message }); }
   };
 
   const exemploTeste = () => setF((o) => ({ ...o, ambiente: 'sandbox', cooperativa: '6789', posto: '03', codigo_beneficiario: '12345', codigo_acesso: 'teste123' }));
@@ -115,6 +127,24 @@ export default function SicrediConfigDialog({ aberto, onFechar, status, onSalvo 
           <p className="text-xs text-gray-500">Valem para todos os boletos emitidos daqui para frente e são cobrados só depois do vencimento. Boletos já emitidos não mudam.</p>
           <button type="button" className="text-xs text-sky-700 underline" onClick={exemploTeste} data-testid="sic-exemplo">Preencher com os dados públicos de teste do Sicredi</button>
           <p className="text-xs text-gray-500">No teste ainda falta colar a chave da API do seu portal do desenvolvedor.</p>
+          {avisoDisponivel && (
+            <div className="rounded-lg border p-3 space-y-2" data-testid="bloco-webhook">
+              <p className="text-sm font-semibold text-gray-900">Aviso automático de pagamento</p>
+              <p className="text-xs text-gray-500">Com ele ativo, o Sicredi avisa o sistema quando um boleto é pago e a cobrança é baixada sozinha. Sem ele, use "Atualizar pagamentos".</p>
+              <div className="flex gap-2 flex-wrap">
+                <Button type="button" size="sm" variant="outline" disabled={!!wh?.carregando} onClick={() => avisoAutomatico(false)} data-testid="wh-verificar">Verificar</Button>
+                <Button type="button" size="sm" disabled={!!wh?.carregando} onClick={() => avisoAutomatico(true)} data-testid="wh-ativar">{wh?.carregando ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Ativar aviso automático'}</Button>
+              </div>
+              {wh && !wh.carregando && (
+                <p className={`text-xs ${wh.erro ? 'text-red-700' : wh.registrado && wh.url_correta ? 'text-green-700' : 'text-amber-700'}`} data-testid="wh-resultado">
+                  {wh.erro ? wh.erro
+                    : !wh.registrado ? 'Ainda não ativado.'
+                      : !wh.url_correta ? 'Já existe um aviso cadastrado no Sicredi apontando para outro endereço. Fale com o suporte antes de mudar.'
+                        : `Ativo (contrato ${String(wh.contrato_status || '').toLowerCase()}, endereço ${String(wh.url_status || '').toLowerCase()}).`}
+                </p>
+              )}
+            </div>
+          )}
           {resultado && <div className={`rounded-lg border p-2 text-sm ${resultado.ok ? 'border-green-200 bg-green-50 text-green-700' : 'border-red-200 bg-red-50 text-red-700'}`} data-testid="sic-resultado">{resultado.msg}</div>}
         </div>
         <DialogFooter className="gap-2">
