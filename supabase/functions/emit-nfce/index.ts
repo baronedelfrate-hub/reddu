@@ -1,6 +1,7 @@
 import { corsHeaders } from "./cors.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
 import { converterParaNFe, ehDestinatarioCnpj, emitirNFe } from './nfe.ts';
+import { aplicarCadastroFiscal } from './cadastro.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -36,6 +37,17 @@ Deno.serve(async (req) => {
     const missingFields = requiredFields.filter(field => !config[field]);
     if (missingFields.length > 0) {
       throw new Error(`Campos de endereço obrigatórios ausentes nas configurações fiscais: ${missingFields.join(', ')}`);
+    }
+
+    // CFOP/NCM sempre do cadastro do produto (não confia só no que o navegador mandou).
+    if (payload && Array.isArray(payload.itens) && payload.itens.length > 0) {
+      const { data: produtos, error: prodErro } = await supabaseClient
+        .from('produtos')
+        .select('id, ncm, cfop_padrao')
+        .eq('empresa_id', empresa_id);
+      if (prodErro) throw new Error(`Não consegui ler o cadastro dos produtos para a nota: ${prodErro.message}`);
+      const { ajustes } = aplicarCadastroFiscal(payload, produtos || []);
+      if (ajustes.length > 0) console.log(`[emit-nfce] cadastro aplicado na venda ${venda_id}: ${ajustes.join('; ')}`);
     }
 
     // Destinatário CNPJ: NFC-e não é mais permitida (Ajuste SINIEF 11/2025) -> NF-e modelo 55.
