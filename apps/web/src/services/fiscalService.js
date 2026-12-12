@@ -308,6 +308,20 @@ const totalVenda = Math.round((valorTotalProdutos - descontoValor) * 100) / 100;
   },
 
   /**
+   * Referência da nota na Focus. A primeira nota da venda usa o id da venda; a Focus não aceita reaproveitar a
+   * referência de uma nota cancelada, então cada reemissão depois de um cancelamento ganha um número ("-2", "-3"...).
+   * É determinística: tentar de novo uma emissão que deu erro reaproveita a mesma referência e não duplica a nota.
+   */
+  referenciaParaReemissao(venda) {
+    const atual = String(venda.nfe_id || venda.id);
+    const m = atual.match(/^(.*)-(\d+)$/);
+    const base = m && m[1] === venda.id ? venda.id : atual;
+    const n = m && m[1] === venda.id ? Number(m[2]) : 1;
+    if (venda.status_fiscal === 'cancelado') return `${base}-${n + 1}`;
+    return atual;
+  },
+
+  /**
    * Emite de novo a nota de uma venda que já existe e ficou com erro (rejeição da SEFAZ, falta de dados, etc.).
    * Remonta a venda a partir do que está gravado (itens da venda, pagamento, CPF/CNPJ) e usa o mesmo fluxo de
    * emissão: CPF ou sem documento sai NFC-e; CNPJ sai NF-e. A nota nunca é duplicada: a referência é a mesma venda.
@@ -317,7 +331,6 @@ const totalVenda = Math.round((valorTotalProdutos - descontoValor) * 100) / 100;
       const { data: venda, error } = await supabase.from('vendas').select('*').eq('id', vendaId).eq('empresa_id', empresaId).maybeSingle();
       if (error || !venda) return { success: false, erro: 'Venda não encontrada.' };
       if (venda.status_fiscal === 'emitido') return { success: false, erro: 'Esta venda já tem nota emitida.' };
-      if (venda.status_fiscal === 'cancelado') return { success: false, erro: 'A nota desta venda foi cancelada. Não dá para emitir de novo por aqui.' };
 
       const { data: movs, error: movsError } = await supabase
         .from('movimentacoes')
@@ -363,6 +376,7 @@ const totalVenda = Math.round((valorTotalProdutos - descontoValor) * 100) / 100;
         forma_pagamento_detalhes: venda.forma_pagamento_detalhes || null,
         cpf_cliente: venda.cpf_cliente || null,
         data_venda: new Date().toISOString(), // a nota sai com a data de agora (a SEFAZ recusa data muito antiga)
+        referencia_nfe: this.referenciaParaReemissao(venda),
       }, empresaId);
     } catch (err) {
       return { success: false, erro: err.message || 'Falha ao emitir de novo.' };
@@ -408,7 +422,7 @@ const totalVenda = Math.round((valorTotalProdutos - descontoValor) * 100) / 100;
       // Invoke secure Edge Function
       const { data, error } = await supabase.functions.invoke('emit-nfce', {
         body: {
-          venda_id: venda.id,
+          venda_id: venda.referencia_nfe || venda.id,
           empresa_id: empresaId,
           payload,
           url_api
@@ -427,7 +441,7 @@ const totalVenda = Math.round((valorTotalProdutos - descontoValor) * 100) / 100;
       // Update the venda record in database
       const updatePayload = {
         status_fiscal: statusFiscal,
-        nfe_id: result.nfe_id || null,
+        nfe_id: result.nfe_id || venda.referencia_nfe || null,
         nfe_chave: result.nfe_chave || null,
         nfe_url_pdf: result.nfe_url_pdf || null,
         nfe_erro_mensagem: errorMessage

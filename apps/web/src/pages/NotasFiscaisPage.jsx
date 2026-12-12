@@ -208,7 +208,10 @@ export default function NotasFiscaisPage() {
   // Nota com erro de uma venda: tenta emitir de novo (a referência é a mesma venda, então não duplica).
   const reemitir = async (n) => {
     if (reemitindoId) return;
-    if (!window.confirm(`Emitir a nota de novo para ${n.descricao} (${fmtMoeda(n.valor)})?\n\nSe o problema já foi corrigido (por exemplo, a Inscrição Estadual do cliente), a nota sai agora.`)) return;
+    const aviso = n.status === 'cancelado'
+      ? `Emitir uma NOVA nota para ${n.descricao} (${fmtMoeda(n.valor)})?\n\nA nota cancelada continua cancelada; esta será uma nota nova, com os dados atuais do cadastro dos produtos (CFOP, NCM).`
+      : `Emitir a nota de novo para ${n.descricao} (${fmtMoeda(n.valor)})?\n\nSe o problema já foi corrigido (por exemplo, a Inscrição Estadual do cliente), a nota sai agora.`;
+    if (!window.confirm(aviso)) return;
     setReemitindoId(n.id);
     try {
       const r = await fiscalService.reemitirDaVenda(n.fonteId, empresaId);
@@ -472,7 +475,14 @@ export default function NotasFiscaisPage() {
                           )}
                         </div>
                       ) : n.status === 'cancelado' ? (
-                        <span className="text-xs text-gray-500 max-w-[260px] inline-block truncate align-middle" title={n.erro || ''}>{n.erro || 'Nota cancelada'}</span>
+                        <div className="inline-flex items-center gap-2 justify-end">
+                          <span className="text-xs text-gray-500 max-w-[260px] inline-block truncate align-middle" title={n.erro || ''}>{n.erro || 'Nota cancelada'}</span>
+                          {n.fonte === 'vendas' && isAdmin() && (
+                            <Button size="sm" variant="outline" className="h-8 gap-1 shrink-0" onClick={() => reemitir(n)} disabled={!!reemitindoId || !!consultandoId} data-testid="btn-reemitir-cancelada" aria-label="Emitir uma nota nova para esta venda">
+                              {reemitindoId === n.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Emitir nova nota
+                            </Button>
+                          )}
+                        </div>
                       ) : (
                         <div className="inline-flex items-center gap-2 justify-end">
                           <span className="text-xs text-red-600 max-w-[260px] inline-block truncate align-middle" title={n.erro || ''}>{n.erro || 'Erro na emissão'}</span>
