@@ -59,6 +59,36 @@ export const fiscalService = {
   },
 
   /**
+   * Completa os itens da venda com os dados fiscais do cadastro do produto (CFOP, NCM, GTIN, origem).
+   * Vários fluxos (PDV de Pedidos Balcão, por exemplo) montam os itens só com produto, quantidade e preço;
+   * sem isso a nota saía com o CFOP padrão (5101, fabricação própria) mesmo para revenda (5102).
+   * O que está no cadastro do produto vale mais do que o que veio na venda.
+   */
+  async completarItensComCadastro(items, empresaId) {
+    const ids = [...new Set((items || []).map((i) => i.produto_id).filter(Boolean))];
+    if (ids.length === 0) return items;
+    const { data, error } = await supabase
+      .from('produtos')
+      .select('id, nome, ncm, cfop_padrao, barcode, origem_produto')
+      .eq('empresa_id', empresaId)
+      .in('id', ids);
+    if (error) throw new Error(`Não consegui ler o cadastro dos produtos para a nota: ${error.message}`);
+    const porId = new Map((data || []).map((p) => [p.id, p]));
+    return items.map((i) => {
+      const p = porId.get(i.produto_id);
+      if (!p) return i;
+      return {
+        ...i,
+        produto_nome: i.produto_nome || p.nome,
+        ncm: p.ncm || i.ncm,
+        cfop_padrao: p.cfop_padrao || i.cfop_padrao,
+        barcode: p.barcode || i.barcode,
+        origem_produto: p.origem_produto ?? i.origem_produto,
+      };
+    });
+  },
+
+  /**
    * Builds the complete JSON payload matching homologated model exactly
    */
   construirPayloadNFCe(venda, configuracoes) {
@@ -364,7 +394,8 @@ const totalVenda = Math.round((valorTotalProdutos - descontoValor) * 100) / 100;
         throw new Error('Venda não possui itens para emitir nota.');
       }
 
-      const payload = this.construirPayloadNFCe(venda, config);
+      const itensCompletos = await this.completarItensComCadastro(venda.items, empresaId);
+      const payload = this.construirPayloadNFCe({ ...venda, items: itensCompletos }, config);
 
       // Verify validation before sending to edge function
       const validation = validateNFcePayload(payload);
