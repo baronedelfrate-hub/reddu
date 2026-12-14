@@ -256,7 +256,8 @@ export async function consultarContratoWebhook(cfg: ConfigSicredi, token: string
     }), 'consultar webhook');
     return lerContrato(await r.json().catch(() => null));
   } catch (e) {
-    if (e instanceof ErroSicredi && e.status === 422 && /nenhum contrato/i.test(e.message)) return null; // ainda não existe
+    // ainda não existe: o Sicredi responde "Nenhum contrato encontrado" ou "Contrato não encontrado" (422 ou 404)
+    if (e instanceof ErroSicredi && (e.status === 422 || e.status === 404) && /contrato.*(n[ãa]o )?(foi )?encontrad|n[ãa]o (foi )?encontrad|nenhum contrato|n[ãa]o existe/i.test(e.message)) return null;
     throw e;
   }
 }
