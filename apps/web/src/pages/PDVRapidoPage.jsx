@@ -28,8 +28,11 @@ import {
   CheckCircle2,
   Search,
   ArrowDownCircle,
-  Receipt
+  Receipt,
+  RefreshCw,
+  Plus
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 
@@ -225,6 +228,28 @@ export default function PDVRapidoPage() {
     }
     return () => { isMounted = false; };
   }, [empresaId, mercadoId, tipoVenda, fetchProdutosRapido]);
+
+  // Cadastro de produto abre em outra aba para não perder a venda em andamento.
+  const abrirCadastroProduto = (produtoId) => {
+    const url = produtoId ? `/dashboard/produtos?editar=${encodeURIComponent(produtoId)}` : '/dashboard/produtos?novo=1';
+    window.open(url, '_blank');
+  };
+
+  const recarregarCatalogo = useCallback(() => {
+    if (!empresaId || !mercadoId) return;
+    setIsLoadingProdutos(true);
+    fetchProdutosRapido(empresaId, mercadoId, tipoVenda).then(({ products, debugStats }) => {
+      setProdutos(products || []);
+      setDebugStats(debugStats || { rawLotes: 0, lotesLiberados: 0, lotesTipoCorreto: 0 });
+    }).finally(() => setIsLoadingProdutos(false));
+  }, [empresaId, mercadoId, tipoVenda, fetchProdutosRapido]);
+
+  // Ao voltar da aba de cadastro, o catálogo se atualiza sozinho (preço/nome editados aparecem).
+  useEffect(() => {
+    const aoVoltar = () => { if (document.visibilityState === 'visible') recarregarCatalogo(); };
+    document.addEventListener('visibilitychange', aoVoltar);
+    return () => document.removeEventListener('visibilitychange', aoVoltar);
+  }, [recarregarCatalogo]);
 
   const clearForm = () => {
     clearCart();
@@ -534,6 +559,14 @@ export default function PDVRapidoPage() {
                   <h2 className="font-bold text-gray-800 flex items-center gap-2">
                     <Store className="w-4 h-4 text-gray-500" /> Catálogo
                   </h2>
+                  <div className="flex items-center gap-1.5">
+                    <Button type="button" size="sm" variant="outline" className="h-8 gap-1" onClick={recarregarCatalogo} disabled={isLoadingProdutos} title="Recarregar produtos e estoque" data-testid="btn-recarregar-catalogo">
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoadingProdutos ? 'animate-spin' : ''}`} />
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" className="h-8 gap-1" onClick={() => abrirCadastroProduto()} title="Abre o cadastro de produtos em outra aba (a venda continua aqui)" data-testid="btn-novo-produto">
+                      <Plus className="w-3.5 h-3.5" /> Novo produto
+                    </Button>
+                  </div>
                 </div>
                 <div className="p-3 bg-white border-b border-gray-100 shrink-0 relative">
                   <Search className="absolute left-6 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -551,6 +584,7 @@ export default function PDVRapidoPage() {
                     tipoVenda={tipoVenda}
                     onAddToCart={handleAddToCart}
                     isLoading={isLoadingProdutos}
+                    onEditarProduto={(p) => abrirCadastroProduto(p.id)}
                   />
                 </div>
               </div>

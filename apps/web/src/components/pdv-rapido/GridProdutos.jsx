@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatUnit } from '@/utils/currencyFormatter';
 import { formatBandejaPriceForDisplay } from '@/utils/bandejaPriceFormatter';
-import { PackageOpen, AlertCircle, Loader2, Search, ImageOff } from 'lucide-react';
+import { PackageOpen, AlertCircle, Loader2, Search, ImageOff, Pencil } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -39,7 +39,7 @@ function ProdutoThumb({ url, nome }) {
   );
 }
 
-export default function GridProdutos({ produtos, cart, tipoVenda, onAddToCart, isLoading }) {
+export default function GridProdutos({ produtos, cart, tipoVenda, onAddToCart, isLoading, onEditarProduto }) {
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedProductForLot, setSelectedProductForLot] = useState(null);
@@ -240,12 +240,24 @@ export default function GridProdutos({ produtos, cart, tipoVenda, onAddToCart, i
               }
 
               return (
+                <div key={produto.id} className="relative">
+                {onEditarProduto && (
+                  <button
+                    type="button"
+                    title="Editar produto"
+                    aria-label={`Editar ${produto.nome}`}
+                    data-testid="btn-editar-produto"
+                    onClick={() => onEditarProduto(produto)}
+                    className="absolute top-1 right-1 z-30 h-6 w-6 rounded-full bg-white/90 border border-gray-200 text-gray-500 hover:text-[var(--color-primary)] hover:border-[var(--color-primary-light)] shadow-sm flex items-center justify-center"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                )}
                 <Button
-                  key={produto.id}
                   type="button"
                   variant="outline"
                   disabled={isOutOfStock || validatingLoteId !== null}
-                  className={`h-auto min-h-[80px] flex flex-col items-start justify-between p-0 transition-all duration-150 rounded-lg whitespace-normal relative overflow-hidden ${
+                  className={`w-full h-auto min-h-[80px] flex flex-col items-start justify-between p-0 transition-all duration-150 rounded-lg whitespace-normal relative overflow-hidden ${
                     isOutOfStock 
                       ? 'opacity-60 bg-gray-50 cursor-not-allowed border-gray-200' 
                       : 'bg-white hover:bg-[var(--color-primary-light)]/10 border-gray-200 hover:border-[var(--color-primary-light)] shadow-sm hover:shadow active:scale-[0.98]'
@@ -280,6 +292,7 @@ export default function GridProdutos({ produtos, cart, tipoVenda, onAddToCart, i
                     {isOutOfStock && <span className="text-[9px] text-red-500 font-bold">Indisponível</span>}
                   </div>
                 </Button>
+                </div>
               );
             })}
           </div>
