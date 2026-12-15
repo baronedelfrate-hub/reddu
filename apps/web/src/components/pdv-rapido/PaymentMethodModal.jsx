@@ -45,6 +45,7 @@ export default function PaymentMethodModal({ isOpen, onClose, method, remainingB
     if (method === 'pix') return 'Pix';
     if (method === 'cartao_debito') return 'Cartão de Débito';
     if (method === 'cartao_credito') return 'Cartão de Crédito';
+    if (method === 'boleto') return 'Boleto';
     return method;
   };
 

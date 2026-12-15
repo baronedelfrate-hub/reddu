@@ -6,6 +6,7 @@ export const VALID_PAYMENT_METHODS = [
   'cartao_debito', 
   'transferencia', 
   'cheque', 
+  'boleto',
   'outros', 
   'nao_informado'
 ];
