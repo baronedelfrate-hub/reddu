@@ -188,18 +188,18 @@ async function tratar(req: Request) {
       if (error) throw new ErroHttp(500, 'Erro ao salvar os contatos importados.', error.message);
     }
 
-    // Conversas que ainda estão sem nome ganham o nome do contato.
-    const { data: semNomeConv } = await service
+    // O nome do contato (agenda do WhatsApp conectado) é a referência: conversas sem nome, ou com
+    // um nome diferente do contato (ex.: o nome da própria loja gravado por engano), são corrigidas.
+    const { data: conversasEmpresa } = await service
       .from('whatsapp_conversas')
       .select('id, telefone_jid, nome_exibicao')
       .eq('empresa_id', empresaId)
       .limit(2000);
-    const pendentes = (semNomeConv || []).filter((c: any) => !String(c.nome_exibicao || '').trim());
     const nomePorJid = new Map(comNome.map((c) => [c.jid, c.nome as string]));
     let conversasNomeadas = 0;
-    for (const conv of pendentes) {
+    for (const conv of conversasEmpresa || []) {
       const nome = nomePorJid.get(conv.telefone_jid);
-      if (!nome) continue;
+      if (!nome || String(conv.nome_exibicao || '').trim() === nome) continue;
       const { error } = await service.from('whatsapp_conversas').update({ nome_exibicao: nome }).eq('id', conv.id);
       if (!error) conversasNomeadas += 1;
     }
