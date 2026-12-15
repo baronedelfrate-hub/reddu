@@ -60,8 +60,8 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true, skipped: 'pedido não encontrado pra esse payment id' });
     }
 
-    if (pedido.status_pagamento === 'pago') {
-      return jsonResponse({ ok: true, skipped: 'já estava pago' });
+    if (pedido.status_pagamento === 'pago' || pedido.status_pagamento === 'estornado') {
+      return jsonResponse({ ok: true, skipped: 'já estava pago ou estornado' });
     }
 
     const { data: config } = await serviceClient

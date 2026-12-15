@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Helmet } from 'react-helmet';
 import { useAuth } from '@/contexts/AuthContext';
+import { invocarFuncao } from '@/lib/invocarFuncao';
 import { supabase } from '@/lib/customSupabaseClient';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useToast } from '@/hooks/use-toast';
@@ -45,7 +46,7 @@ const descreverConsultaCielo = (r) => {
 };
 
 export default function PedidosCardapioPage() {
-  const { empresaId, empresaNome } = useAuth();
+  const { empresaId, empresaNome, isAdmin } = useAuth();
   const { toast } = useToast();
   const { emitirNFCeHook } = useNFCeEmission();
   const [emitindoNfId, setEmitindoNfId] = useState(null);
@@ -204,6 +205,34 @@ export default function PedidosCardapioPage() {
   const [verificandoPagamentoId, setVerificandoPagamentoId] = useState(null);
   const [diagCielo, setDiagCielo] = useState({}); // pedido.id -> última resposta da Cielo, em texto
   const [confirmarManualAlvo, setConfirmarManualAlvo] = useState(null);
+  const [estornoAlvo, setEstornoAlvo] = useState(null);
+  const [estornoValor, setEstornoValor] = useState('');
+  const [estornando, setEstornando] = useState(false);
+
+  const restanteEstorno = (p) => Math.max(0, Math.round(((Number(p?.total) || 0) - (Number(p?.estornado_valor) || 0)) * 100) / 100);
+  const podeEstornar = (p) => !!isAdmin?.() && p.forma_pagamento_online === 'pix' && !!p.cielo_payment_id
+    && p.status_pagamento === 'pago' && restanteEstorno(p) > 0;
+  const abrirEstorno = (p) => { setEstornoAlvo(p); setEstornoValor(restanteEstorno(p).toFixed(2).replace('.', ',')); };
+
+  const confirmarEstorno = async () => {
+    if (!estornoAlvo) return;
+    const valor = Number(String(estornoValor).replace(',', '.'));
+    if (!Number.isFinite(valor) || valor <= 0 || valor > restanteEstorno(estornoAlvo) + 0.001) {
+      toast({ title: 'Valor inválido', description: `Informe um valor entre R$ 0,01 e R$ ${restanteEstorno(estornoAlvo).toFixed(2).replace('.', ',')}.`, variant: 'destructive' });
+      return;
+    }
+    setEstornando(true);
+    try {
+      const r = await invocarFuncao('cielo-estornar-pagamento', { pedido_id: estornoAlvo.id, valor });
+      toast({ title: 'Estorno feito', description: `R$ ${Number(r.valor).toFixed(2).replace('.', ',')} devolvidos ao cliente pelo Pix.` });
+      setEstornoAlvo(null);
+      loadData();
+    } catch (error) {
+      toast({ title: 'Não foi possível estornar', description: error.message, variant: 'destructive' });
+    } finally {
+      setEstornando(false);
+    }
+  };
   const [confirmandoManual, setConfirmandoManual] = useState(false);
   const pedidosRef = useRef([]);
   useEffect(() => { pedidosRef.current = pedidos; }, [pedidos]);
@@ -528,8 +557,10 @@ export default function PedidosCardapioPage() {
       if (error) throw error;
       toast({ title: 'Pedido cancelado', description: 'O estoque foi devolvido automaticamente.' });
       notificarClienteWhatsApp(cancelTarget, 'CANCELADO');
+      const pedidoCancelado = cancelTarget;
       setCancelTarget(null);
       loadData();
+      if (podeEstornar(pedidoCancelado)) abrirEstorno(pedidoCancelado);
     } catch (error) {
       toast({ title: 'Erro ao cancelar pedido', description: error.message?.replace(/^.*ERROR:\s*/i, ''), variant: 'destructive' });
     } finally {
@@ -816,6 +847,26 @@ export default function PedidosCardapioPage() {
                                   ✓ Pago
                                 </span>
                               )}
+                              {pedido.status_pagamento === 'pago' && Number(pedido.estornado_valor) > 0 && (
+                                <span className="ml-1 inline-flex items-center text-[10px] bg-orange-100 text-orange-700 rounded-full px-1.5 py-0.5 align-middle" data-testid="badge-estorno-parcial">
+                                  ↩ Estornado R$ {Number(pedido.estornado_valor).toFixed(2).replace('.', ',')}
+                                </span>
+                              )}
+                              {pedido.status_pagamento === 'estornado' && (
+                                <span className="ml-1 inline-flex items-center text-[10px] bg-orange-100 text-orange-700 rounded-full px-1.5 py-0.5 align-middle" data-testid="badge-estornado">
+                                  ↩ Estornado{pedido.estornado_em ? ` em ${new Date(pedido.estornado_em).toLocaleDateString('pt-BR')}` : ''}
+                                </span>
+                              )}
+                              {podeEstornar(pedido) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); abrirEstorno(pedido); }}
+                                  className="ml-1 inline-flex items-center gap-0.5 text-[10px] border border-orange-300 text-orange-800 rounded-full px-1.5 py-0.5 align-middle hover:bg-orange-50"
+                                  data-testid="btn-estornar-pix"
+                                >
+                                  Estornar Pix
+                                </button>
+                              )}
                               {pedido.forma_pagamento_online && pedido.status_pagamento === 'falhou' && (
                                 <span className="ml-1 inline-flex items-center text-[10px] bg-red-100 text-red-700 rounded-full px-1.5 py-0.5 align-middle">
                                   ✕ Pagamento falhou
@@ -1037,6 +1088,43 @@ export default function PedidosCardapioPage() {
             <AlertDialogCancel>Voltar</AlertDialogCancel>
             <AlertDialogAction onClick={handleCancelar} disabled={canceling} className="bg-red-600 hover:bg-red-700">
               {canceling ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Cancelar pedido'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!estornoAlvo} onOpenChange={(open) => { if (!open && !estornando) setEstornoAlvo(null); }}>
+        <AlertDialogContent data-testid="dialog-estorno">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Estornar o Pix do pedido #{estornoAlvo?.numero_pedido}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              O dinheiro volta para o cliente pelo Pix, pela Cielo. Isso é real e não pode ser desfeito.
+              Você pode devolver o valor todo ou só uma parte.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-1">
+            <label className="text-sm font-medium" htmlFor="estorno-valor">Valor a estornar (R$)</label>
+            <input
+              id="estorno-valor"
+              data-testid="input-estorno-valor"
+              inputMode="decimal"
+              value={estornoValor}
+              onChange={(e) => setEstornoValor(e.target.value)}
+              className="w-full border rounded-md px-3 py-2 text-sm"
+            />
+            {estornoAlvo && (
+              <p className="text-xs text-gray-500">Máximo: R$ {restanteEstorno(estornoAlvo).toFixed(2).replace('.', ',')}</p>
+            )}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={estornando}>Agora não</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); confirmarEstorno(); }}
+              disabled={estornando}
+              className="bg-orange-600 hover:bg-orange-700"
+              data-testid="btn-confirmar-estorno"
+            >
+              {estornando ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Estornar'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

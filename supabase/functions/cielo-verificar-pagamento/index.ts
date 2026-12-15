@@ -69,8 +69,8 @@ Deno.serve(async (req) => {
       return jsonResponse({ success: false, error: 'Pedido não encontrado.' }, 404);
     }
 
-    if (pedido.status_pagamento === 'pago') {
-      return jsonResponse({ success: true, status: 'pago' });
+    if (pedido.status_pagamento === 'pago' || pedido.status_pagamento === 'estornado') {
+      return jsonResponse({ success: true, status: pedido.status_pagamento });
     }
 
     if (!pedido.cielo_payment_id) {
