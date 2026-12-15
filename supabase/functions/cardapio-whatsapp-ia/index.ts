@@ -38,7 +38,8 @@ function agoraNaLoja() {
   const texto = new Intl.DateTimeFormat('pt-BR', {
     timeZone: FUSO, weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
   }).format(now);
-  return { dow: dowMap[get('weekday')] ?? 0, minutos: hora * 60 + minuto, texto };
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now); // AAAA-MM-DD
+  return { dow: dowMap[get('weekday')] ?? 0, minutos: hora * 60 + minuto, texto, dia };
 }
 
 const NOMES_DIA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -56,9 +57,12 @@ function resumoHorarios(horarios: any): string {
   }).join('; ');
 }
 
-function lojaAberta(config: any, agora: { dow: number; minutos: number }): boolean | null {
-  if (config?.loja_status_manual === 'fechada') return false;
-  if (config?.loja_status_manual === 'aberta') return true;
+function lojaAberta(config: any, agora: { dow: number; minutos: number; dia: string }): boolean | null {
+  // O ajuste manual (botão Abrir/Fechar do painel) só vale até o fim do dia em que foi feito.
+  const manualEm = config?.loja_status_manual_em;
+  const manual = config?.loja_status_manual && (!manualEm || manualEm === agora.dia) ? config.loja_status_manual : null;
+  if (manual === 'fechada') return false;
+  if (manual === 'aberta') return true;
   const h = config?.horarios?.[agora.dow];
   if (!config?.horarios) return null;
   if (!h?.ativo) return false;

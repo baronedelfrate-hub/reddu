@@ -3,6 +3,7 @@ import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { Bot, Store, Loader2 } from 'lucide-react';
+import { hojeLocalISO, ajusteManualVigente, abertaPeloHorario } from '@/utils/horarioLoja';
 
 // Botões fixos (cabeçalho) para ligar/desligar o robô do WhatsApp e abrir/fechar
 // a loja no app, sem precisar entrar nas configurações do cardápio.
@@ -12,21 +13,7 @@ import { Bot, Store, Loader2 } from 'lucide-react';
 //           + loja_status_manual_em = dia (AAAA-MM-DD) em que o ajuste foi feito: o ajuste vale só
 //           até o fim desse dia, e no dia seguinte a loja volta a seguir os horários sozinha.
 //           O botão mostra o status REAL (inclui o horário de funcionamento) e um clique inverte esse status.
-const hojeLocal = () => {
-  const h = new Date();
-  return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
-};
-
-// Pelo horário de funcionamento cadastrado, a loja estaria aberta agora?
-const abertaPeloHorario = (config) => {
-  const horarios = config?.horarios;
-  if (!horarios) return true; // sem horários cadastrados = não restringe
-  const agora = new Date();
-  const h = horarios[agora.getDay()];
-  if (!h || !h.ativo) return false;
-  const hhmm = agora.toTimeString().slice(0, 5);
-  return hhmm >= h.abertura && hhmm <= h.fechamento;
-};
+const hojeLocal = () => hojeLocalISO();
 
 export default function StatusRapidoBar() {
   const { empresaId } = useAuth();
@@ -82,8 +69,7 @@ export default function StatusRapidoBar() {
   if (!empresaId || !config || !cardapioAtivo) return null;
 
   const botAtivo = !!config.whatsapp_bot_ativo;
-  const manualVale = !!config.loja_status_manual && (!config.loja_status_manual_em || config.loja_status_manual_em === hojeLocal());
-  const manualAtual = manualVale ? config.loja_status_manual : null;
+  const manualAtual = ajusteManualVigente(config);
   const horarioAberto = abertaPeloHorario(config);
   const lojaAberta = manualAtual === 'fechada' ? false : manualAtual === 'aberta' ? true : horarioAberto;
   const lojaFechadaManual = !lojaAberta; // (nome mantido: usado só para cor/texto do botão)

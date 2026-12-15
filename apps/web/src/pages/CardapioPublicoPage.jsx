@@ -23,6 +23,7 @@ Coins, User, Smartphone, Store, CalendarDays, Zap, MessageCircle, ExternalLink, 
 
 // Carregamento do cardápio: se uma consulta travar (rede instável), tenta de novo
 // sozinho em vez de deixar o círculo girando para sempre.
+import { ajusteManualVigente } from '@/utils/horarioLoja';
 const TEMPO_LIMITE_CARDAPIO_MS = 10000;
 const TENTATIVAS_CARDAPIO = 3;
 const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -988,6 +989,24 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
     const t = setInterval(() => setAgoraTick(new Date()), 60000);
     return () => clearInterval(t);
   }, []);
+  // A página carregava as configurações da loja uma vez só: quem deixava o cardápio aberto não via a loja
+  // abrir/fechar pelo botão do painel nem mudança de horário. Agora relê a cada minuto e ao voltar para a aba.
+  useEffect(() => {
+    if (!slug) return undefined;
+    let cancelado = false;
+    const atualizarConfig = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const { data } = await supabase.rpc('rpc_get_cardapio_empresa', { p_slug: slug });
+        const nova = data?.[0]?.cardapio_config;
+        if (cancelado || !nova) return;
+        setEmpresa((atual) => (atual && JSON.stringify(atual.cardapio_config) !== JSON.stringify(nova) ? { ...atual, cardapio_config: nova } : atual));
+      } catch (e) { /* tenta de novo no próximo minuto */ }
+    };
+    const t = setInterval(atualizarConfig, 60000);
+    document.addEventListener('visibilitychange', atualizarConfig);
+    return () => { cancelado = true; clearInterval(t); document.removeEventListener('visibilitychange', atualizarConfig); };
+  }, [slug]);
   const headerRef = useRef(null);
   const abasRef = useRef(null);
   const travaScrollAteRef = useRef(0);
@@ -1873,7 +1892,8 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
   const antecedenciaHoras = Number(empresa?.cardapio_config?.antecedencia_minima_horas ?? 0);
   const horariosConfig = empresa?.cardapio_config?.horarios || null;
   const getHorarioDoDia = (date) => horariosConfig?.[date.getDay()] || null;
-  const lojaStatusManual = empresa?.cardapio_config?.loja_status_manual || null; // 'fechada' | 'aberta' | null
+  // 'fechada' | 'aberta' | null — o ajuste manual só vale até o fim do dia em que foi feito (igual ao botão do painel)
+  const lojaStatusManual = ajusteManualVigente(empresa?.cardapio_config, agoraTick);
   const lojaAbertaAgora = modoBalcao || (() => {
     if (lojaStatusManual === 'fechada') return false;
     if (lojaStatusManual === 'aberta') return true;
