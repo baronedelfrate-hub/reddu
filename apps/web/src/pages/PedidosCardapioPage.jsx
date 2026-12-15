@@ -335,7 +335,7 @@ export default function PedidosCardapioPage() {
         }
         const saboresHtml = linha.sabores.map((s) => {
           const o = textoOrigemItem(s);
-          return `<div class="sabor">${s.quantidade}x ${s.nome_item} — ${formatPreco(s.subtotal)}</div>${o ? `<div class="origem" style="padding-left:3mm;">${o}</div>` : ''}`;
+          return `<div class="sabor">${s.quantidade}x ${s.nome_item} — ${formatPreco(s.subtotal)}</div>${o ? `<div class="origem">${o}</div>` : ''}`;
         }).join('');
         const totalGrupo = linha.header.subtotal + linha.sabores.reduce((s, x) => s + x.subtotal, 0);
         return `<div class="linha bold"><span>${linha.header.quantidade}x ${linha.header.nome_item}</span><span>${formatPreco(totalGrupo)}</span></div>${saboresHtml}`;
@@ -358,8 +358,10 @@ export default function PedidosCardapioPage() {
               /* a impressora térmica corta as bordas do papel de 80 mm, mais a direita que a esquerda (medido em impressão real): margem de 6 mm à esquerda e 9 mm à direita */
               .linha { display: flex; justify-content: space-between; gap: 2mm; margin-top: 1mm; }
               .linha > :last-child, .total > :last-child { white-space: nowrap; flex-shrink: 0; }
-              .sabor { padding-left: 3mm; font-size: 12px; }
-              .origem { font-size: 11px; color: #000; }
+              .sabor { padding-left: 3mm; font-size: 14px; font-weight: 700; margin-top: 1.5mm; }
+              .sabor::before { content: '■ '; font-size: 10px; }
+              .origem { font-size: 10px; font-weight: 400; color: #000; padding-left: 8mm; }
+              .origem::before { content: '» '; }
               .info { margin-top: 1mm; }
               .total { display: flex; justify-content: space-between; gap: 2mm; font-size: 14px; font-weight: bold; margin-top: 2mm; }
             </style>
