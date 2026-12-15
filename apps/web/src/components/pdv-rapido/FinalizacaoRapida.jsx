@@ -7,6 +7,7 @@ import CupomInput from './CupomInput';
 import TaxaMotoboy from './TaxaMotoboy';
 import ObservacaoInput from './ObservacaoInput';
 import PaymentMethodModal from './PaymentMethodModal';
+import BuscaClienteNota from './BuscaClienteNota';
 import CPFNaNotaInput, { validateCPF, validateCNPJ, getDocType } from '@/components/fiscal/CPFNaNotaInput';
 
 export default function FinalizacaoRapida({
@@ -155,12 +156,13 @@ export default function FinalizacaoRapida({
           </div>
           <ObservacaoInput value={observacoes} onChange={onObservacoesChange} />
 
-          <div className="pt-2">
+          <div className="pt-2 space-y-2">
             <CPFNaNotaInput
               value={cpfCliente}
               onChange={setCpfCliente}
               onValidationChange={setIsCpfValid}
             />
+            <BuscaClienteNota documento={cpfCliente} onSelecionar={setCpfCliente} />
           </div>
         </div>
 
