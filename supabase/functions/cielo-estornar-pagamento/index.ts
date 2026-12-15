@@ -127,7 +127,7 @@ Deno.serve(async (req) => {
       );
       if (/insufficient balance/i.test(msgBruta)) {
         return jsonResponse({
-          error: 'A Cielo recusou o estorno por falta de saldo disponível na conta Cielo para devolver. Confira o saldo da conta e tente de novo; se persistir, fale com o suporte da Cielo.',
+          error: 'A Cielo recusou o estorno: não há saldo na conta Cielo para devolver (as vendas vão direto para o banco). Para estornar, a Cielo orienta pagar um boleto no mesmo valor da venda para criar saldo; depois, tente de novo.',
         }, 422);
       }
       return jsonResponse({ error: `A Cielo não aceitou o estorno${msgBruta ? ` (${msgBruta})` : ''}. Se persistir, faça pelo painel da Cielo.` }, 422);
