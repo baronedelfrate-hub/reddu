@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         MerchantOrderId: `pedido-${pedido.numero_pedido}-${pedido.id.slice(0, 8)}`,
         Customer: { Name: pedido.cliente_nome },
-        Payment: { Type: 'Pix', Amount: valorCentavos, NotifyUrl: notifyUrl },
+        Payment: { Type: 'Pix', Provider: 'Cielo2', Amount: valorCentavos, NotifyUrl: notifyUrl },
       }),
     });
 
