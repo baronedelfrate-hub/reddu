@@ -302,7 +302,9 @@ Deno.serve(async (req) => {
         ultima_mensagem_at: timestampMensagem,
       };
 
-      if (pushName) {
+      // pushName de mensagem ENVIADA por nós (fromMe) é o nome da própria loja, não do cliente:
+      // só usa o nome quando a mensagem veio do contato.
+      if (pushName && !fromMe) {
         conversaPayload.nome_exibicao = pushName;
       }
       if (clienteExistente?.id) {
