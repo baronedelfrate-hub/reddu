@@ -60,6 +60,8 @@ import {
   ArchiveRestore,
   ArrowUpDown,
   RefreshCw,
+  Bot,
+  UserCheck,
 } from 'lucide-react';
 import AvatarContato from '@/components/whatsapp/AvatarContato';
 import MontarPedidoConversa from '@/components/whatsapp/MontarPedidoConversa';
@@ -351,6 +353,33 @@ export default function WhatsAppConversasPage() {
       setConversaParaEncerrar(null);
     } catch (error) {
       toast({ title: 'Erro ao encerrar conversa', description: error.message, variant: 'destructive' });
+    }
+  };
+
+  // Assumir o chat: o robô e a IA ficam quietos nessa conversa (a função do bot respeita bot_pausado).
+  // Devolver: libera de novo. Sem devolver, o robô volta sozinho depois do prazo configurado (whatsapp_bot_timeout_horas, padrão 12 h).
+  const [alternandoBot, setAlternandoBot] = useState(false);
+  const handleAlternarAtendimento = async (conversa, assumir) => {
+    if (!conversa || alternandoBot) return;
+    setAlternandoBot(true);
+    const agora = new Date().toISOString();
+    const campos = assumir
+      ? { bot_pausado: true, bot_pausado_em: agora, bot_retorno_em: null, atendente_assumido_em: agora }
+      : { bot_pausado: false, bot_pausado_em: null, atendente_solicitado_em: null, atendente_assumido_em: null };
+    try {
+      const { data, error } = await supabase.from('whatsapp_conversas').update(campos).eq('id', conversa.id).select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('Sem permissão para alterar esta conversa.');
+      setConversas((prev) => prev.map((c) => (c.id === conversa.id ? { ...c, ...campos } : c)));
+      setConversaSelecionada((atual) => (atual && atual.id === conversa.id ? { ...atual, ...campos } : atual));
+      toast({
+        title: assumir ? 'Você assumiu o chat' : 'Chat devolvido para a IA',
+        description: assumir ? 'A IA e o robô não respondem mais este cliente.' : 'O robô volta a responder as próximas mensagens deste cliente.',
+      });
+    } catch (error) {
+      toast({ title: 'Não foi possível alterar o atendimento', description: error.message, variant: 'destructive' });
+    } finally {
+      setAlternandoBot(false);
     }
   };
 
@@ -1008,6 +1037,17 @@ export default function WhatsAppConversasPage() {
                         <p className="font-medium text-gray-900 truncate">{nomeConversa(conversaAtual)}</p>
                         <p className="text-xs text-gray-500">{formatarTelefone(conversaAtual.telefone_jid)}</p>
                       </div>
+                      {conversaAtual.status !== 'arquivada' && (
+                        conversaAtual.bot_pausado ? (
+                          <Button size="sm" variant="outline" className="h-8 gap-1.5 border-green-300 text-green-700 hover:bg-green-50" onClick={() => handleAlternarAtendimento(conversaAtual, false)} disabled={alternandoBot} title="O robô e a IA voltam a responder este cliente" data-testid="btn-devolver-ia">
+                            <Bot className="h-4 w-4" /> <span className="hidden sm:inline">Devolver à IA</span>
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="outline" className="h-8 gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={() => handleAlternarAtendimento(conversaAtual, true)} disabled={alternandoBot} title="A IA e o robô param de responder este cliente" data-testid="btn-assumir-chat">
+                            <UserCheck className="h-4 w-4" /> <span className="hidden sm:inline">Assumir chat</span>
+                          </Button>
+                        )
+                      )}
                       <MontarPedidoConversa conversaId={conversaAtual.id} nomeContato={nomeConversa(conversaAtual)} />
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -1028,6 +1068,12 @@ export default function WhatsAppConversasPage() {
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
+
+                    {conversaAtual.bot_pausado && conversaAtual.status !== 'arquivada' && (
+                      <div className="px-4 py-1.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-800 flex items-center gap-1.5 flex-shrink-0" data-testid="faixa-humano-no-controle">
+                        <UserCheck className="h-3.5 w-3.5" /> Atendimento humano: a IA e o robô não estão respondendo este cliente.
+                      </div>
+                    )}
 
                     <div className="flex-1 overflow-y-auto min-h-0 p-4 space-y-2">
                       {loadingMensagens ? (
