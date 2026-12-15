@@ -27,6 +27,23 @@ const STATUS_ORDER = COLUNAS.map((c) => c.status);
 const STATUS_LABEL = Object.fromEntries(COLUNAS.map((c) => [c.status, c.label]));
 STATUS_LABEL.CANCELADO = 'Cancelado';
 
+// Texto curto do que a Cielo respondeu na consulta do Pix (status oficiais da Cielo).
+const STATUS_CIELO = {
+  0: 'não finalizado', 1: 'autorizado', 2: 'pago', 3: 'negado', 10: 'cancelado', 11: 'estornado',
+  12: 'aguardando o pagamento', 13: 'abortado', 20: 'agendado',
+};
+const descreverConsultaCielo = (r) => {
+  if (!r) return '';
+  if (r.consulta_ok === false) {
+    if (r.motivo === 'falha_cielo') return `A Cielo recusou a consulta (HTTP ${r.cielo_http ?? '?'})`;
+    if (r.motivo === 'sem_payment_id') return 'Pedido sem código de pagamento da Cielo';
+    if (r.motivo === 'sem_config') return 'Cielo não configurada';
+    return 'Falha ao consultar a Cielo';
+  }
+  const n = r.cielo_status;
+  return n === null || n === undefined ? 'Resposta da Cielo sem status' : `Status na Cielo: ${STATUS_CIELO[n] || 'desconhecido'} (${n})`;
+};
+
 export default function PedidosCardapioPage() {
   const { empresaId, empresaNome } = useAuth();
   const { toast } = useToast();
@@ -185,6 +202,9 @@ export default function PedidosCardapioPage() {
   // recentes) e também por botão. Quando a Cielo diz que pagou, a função grava
   // "pago" e o loadData avança o pedido pra Confirmado (e imprime).
   const [verificandoPagamentoId, setVerificandoPagamentoId] = useState(null);
+  const [diagCielo, setDiagCielo] = useState({}); // pedido.id -> última resposta da Cielo, em texto
+  const [confirmarManualAlvo, setConfirmarManualAlvo] = useState(null);
+  const [confirmandoManual, setConfirmandoManual] = useState(false);
   const pedidosRef = useRef([]);
   useEffect(() => { pedidosRef.current = pedidos; }, [pedidos]);
 
@@ -192,12 +212,16 @@ export default function PedidosCardapioPage() {
     const resultados = await Promise.all(lista.map(async (p) => {
       try {
         const { data, error } = await supabase.functions.invoke('cielo-verificar-pagamento', { body: { pedido_id: p.id } });
-        if (error) return { pedido: p, status: null };
-        return { pedido: p, status: data?.status ?? null };
+        if (error) return { pedido: p, status: null, consulta_ok: false, motivo: 'erro_funcao' };
+        return {
+          pedido: p, status: data?.status ?? null, consulta_ok: data?.consulta_ok !== false,
+          cielo_status: data?.cielo_status ?? null, cielo_http: data?.cielo_http ?? null, motivo: data?.motivo ?? null,
+        };
       } catch {
-        return { pedido: p, status: null };
+        return { pedido: p, status: null, consulta_ok: false, motivo: 'erro_funcao' };
       }
     }));
+    setDiagCielo((prev) => ({ ...prev, ...Object.fromEntries(resultados.map((r) => [r.pedido.id, descreverConsultaCielo(r)])) }));
     if (resultados.some((r) => r.status && r.status !== 'pendente')) await loadData(true);
     return resultados;
   }, [loadData]);
@@ -227,12 +251,32 @@ export default function PedidosCardapioPage() {
     setVerificandoPagamentoId(pedido.id);
     try {
       const [r] = await verificarPagamentoCielo([pedido]);
+      const detalhe = descreverConsultaCielo(r);
       if (r?.status === 'pago') toast({ title: `Pedido #${pedido.numero_pedido}: pagamento confirmado`, className: 'bg-emerald-600 text-white border-none' });
-      else if (r?.status === 'falhou') toast({ title: `Pedido #${pedido.numero_pedido}: a Cielo informa que o pagamento falhou`, variant: 'destructive' });
-      else if (r?.status) toast({ title: `Pedido #${pedido.numero_pedido}: a Cielo ainda não confirmou o pagamento`, description: 'Pode levar alguns minutos. Tente de novo em instantes.' });
-      else toast({ title: 'Não consegui consultar a Cielo agora', description: 'Tente de novo em instantes.', variant: 'destructive' });
+      else if (!r?.consulta_ok) toast({ title: 'Não consegui consultar a Cielo', description: detalhe, variant: 'destructive' });
+      else toast({ title: `Pedido #${pedido.numero_pedido}: a Cielo não confirmou o pagamento`, description: `${detalhe}. Se o dinheiro já caiu, use "Confirmar pagamento manualmente".` });
     } finally {
       setVerificandoPagamentoId(null);
+    }
+  };
+
+  // Dinheiro já caiu mas a Cielo não confirmou (ou a consulta falha): a loja confirma o recebimento.
+  // Usa a mesma função do banco da tela de Pedidos Agendados (marca como pago "confirmado pela loja");
+  // em seguida o loadData vê pendente -> pago e avança o pedido pra Confirmado.
+  const confirmarPagamentoManual = async () => {
+    const alvo = confirmarManualAlvo;
+    if (!alvo) return;
+    setConfirmandoManual(true);
+    try {
+      const { error } = await supabase.rpc('rpc_aceitar_pedido_cardapio', { p_pedido_id: alvo.id, p_pagamento_confirmado: true, p_origem: null });
+      if (error) throw error;
+      toast({ title: `Pedido #${alvo.numero_pedido}: pagamento confirmado pela loja`, className: 'bg-emerald-600 text-white border-none' });
+      setConfirmarManualAlvo(null);
+      await loadData(true);
+    } catch (e) {
+      toast({ title: 'Não foi possível confirmar o pagamento', description: e.message?.replace(/^.*ERROR:\s*/i, ''), variant: 'destructive' });
+    } finally {
+      setConfirmandoManual(false);
     }
   };
 
@@ -750,6 +794,19 @@ export default function PedidosCardapioPage() {
                                   {verificandoPagamentoId === pedido.id ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <RefreshCw className="h-2.5 w-2.5" />} Verificar pagamento
                                 </button>
                               )}
+                              {pedido.forma_pagamento_online && pedido.status_pagamento === 'pendente' && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setConfirmarManualAlvo(pedido); }}
+                                  className="ml-1 inline-flex items-center gap-0.5 text-[10px] border border-emerald-300 text-emerald-800 rounded-full px-1.5 py-0.5 align-middle hover:bg-emerald-50"
+                                  data-testid="btn-confirmar-pagamento-manual"
+                                >
+                                  Confirmar pagamento manualmente
+                                </button>
+                              )}
+                              {pedido.cielo_payment_id && pedido.status_pagamento === 'pendente' && diagCielo[pedido.id] && (
+                                <span className="block text-[10px] text-gray-500 font-normal mt-0.5" data-testid="diag-cielo">{diagCielo[pedido.id]}</span>
+                              )}
                               {pedido.forma_pagamento_online && pedido.status_pagamento === 'pago' && (
                                 <span className="ml-1 inline-flex items-center text-[10px] bg-green-100 text-green-700 rounded-full px-1.5 py-0.5 align-middle">
                                   ✓ Pago
@@ -976,6 +1033,23 @@ export default function PedidosCardapioPage() {
             <AlertDialogCancel>Voltar</AlertDialogCancel>
             <AlertDialogAction onClick={handleCancelar} disabled={canceling} className="bg-red-600 hover:bg-red-700">
               {canceling ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Cancelar pedido'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!confirmarManualAlvo} onOpenChange={(open) => { if (!open && !confirmandoManual) setConfirmarManualAlvo(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirmar o pagamento do pedido #{confirmarManualAlvo?.numero_pedido}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Use só se você já viu o Pix recebido (no painel da Cielo ou no extrato). O pedido fica como pago, registrado como "confirmado pela loja", e segue para Confirmado.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={confirmandoManual}>Voltar</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmarPagamentoManual(); }} disabled={confirmandoManual} className="bg-emerald-600 hover:bg-emerald-700" data-testid="confirmar-manual-ok">
+              {confirmandoManual ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Confirmar pagamento'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

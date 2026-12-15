@@ -74,7 +74,7 @@ Deno.serve(async (req) => {
     }
 
     if (!pedido.cielo_payment_id) {
-      return jsonResponse({ success: true, status: pedido.status_pagamento });
+      return jsonResponse({ success: true, status: pedido.status_pagamento, consulta_ok: false, motivo: 'sem_payment_id' });
     }
 
     const { data: config } = await serviceClient
@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (!config?.merchant_id || !config?.merchant_key) {
-      return jsonResponse({ success: true, status: pedido.status_pagamento });
+      return jsonResponse({ success: true, status: pedido.status_pagamento, consulta_ok: false, motivo: 'sem_config' });
     }
 
     const apiBase = API_QUERY_BASE[config.ambiente] || API_QUERY_BASE.sandbox;
@@ -101,7 +101,8 @@ Deno.serve(async (req) => {
 
     if (!cieloResp.ok || !cieloData?.Payment) {
       console.error('[cielo-verificar-pagamento] falha na Cielo:', cieloResp.status, JSON.stringify(cieloData));
-      return jsonResponse({ success: true, status: pedido.status_pagamento });
+      // consulta_ok/cielo_http deixam a tela da equipe mostrar que a consulta falhou (e não que o pagamento está pendente)
+      return jsonResponse({ success: true, status: pedido.status_pagamento, consulta_ok: false, motivo: 'falha_cielo', cielo_http: cieloResp.status });
     }
 
     const novoStatus = mapStatus(cieloData.Payment.Status);
@@ -119,6 +120,8 @@ Deno.serve(async (req) => {
     return jsonResponse({
       success: true,
       status: novoStatus,
+      consulta_ok: true,
+      cielo_status: Number(cieloData.Payment.Status),
       numeroPedido: pedido.numero_pedido,
       total: pedido.total,
       qrCodeBase64: novoStatus === 'pendente' ? campo(cieloData.Payment, 'QrCodeBase64Image') : null,
