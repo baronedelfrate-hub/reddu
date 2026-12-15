@@ -122,8 +122,15 @@ Deno.serve(async (req) => {
     if (!ok) {
       console.error('[cielo-estornar-pagamento] falha:', resp.status, JSON.stringify(dados));
       await liberar();
-      const msgCielo = Array.isArray(dados) ? dados[0]?.Message : dados?.ReasonMessage;
-      return jsonResponse({ error: `A Cielo não aceitou o estorno${msgCielo ? `: ${msgCielo}` : ''}. Se persistir, faça pelo painel da Cielo.` }, 422);
+      const msgBruta = String(
+        Array.isArray(dados) ? dados[0]?.Message : (dados?.ProviderReturnMessage || dados?.ReturnMessage || dados?.ReasonMessage) ?? '',
+      );
+      if (/insufficient balance/i.test(msgBruta)) {
+        return jsonResponse({
+          error: 'A Cielo recusou por falta de saldo disponível para devolver. O Pix talvez ainda não tenha sido liquidado: tente de novo mais tarde.',
+        }, 422);
+      }
+      return jsonResponse({ error: `A Cielo não aceitou o estorno${msgBruta ? ` (${msgBruta})` : ''}. Se persistir, faça pelo painel da Cielo.` }, 422);
     }
 
     const novoTotalEstornado = Math.round((jaEstornado + valor) * 100) / 100;
