@@ -195,16 +195,37 @@ async function tratar(req: Request) {
       .select('id, telefone_jid, nome_exibicao')
       .eq('empresa_id', empresaId)
       .limit(2000);
-    const nomePorJid = new Map(comNome.map((c) => [c.jid, c.nome as string]));
+    // Nomes guardados em whatsapp_contatos (inclui os de importações anteriores: a lista que o
+    // WhatsApp devolve agora pode vir sem nome para quem já tinha nome salvo).
+    const nomePorJid = new Map<string, string>();
+    const jidsConversas = (conversasEmpresa || []).map((c: any) => String(c.telefone_jid));
+    for (const lote of emLotes(jidsConversas, 200)) {
+      const { data: guardados } = await service
+        .from('whatsapp_contatos')
+        .select('telefone_jid, nome, push_name')
+        .eq('empresa_id', empresaId)
+        .in('telefone_jid', lote);
+      for (const g of guardados || []) {
+        const nome = String(g.nome || g.push_name || '').trim();
+        if (nome) nomePorJid.set(g.telefone_jid, nome);
+      }
+    }
+    for (const c of comNome) nomePorJid.set(c.jid, c.nome as string);
     let conversasNomeadas = 0;
+    let errosConversas = 0;
     for (const conv of conversasEmpresa || []) {
       const nome = nomePorJid.get(conv.telefone_jid);
       if (!nome || String(conv.nome_exibicao || '').trim() === nome) continue;
       const { error } = await service.from('whatsapp_conversas').update({ nome_exibicao: nome }).eq('id', conv.id);
-      if (!error) conversasNomeadas += 1;
+      if (error) {
+        errosConversas += 1;
+        console.error('[whatsapp-contatos] erro ao atualizar nome da conversa:', error.message);
+      } else {
+        conversasNomeadas += 1;
+      }
     }
 
-    return jsonResponse({ ok: true, total: contatos.length, com_nome: comNome.length, conversas_nomeadas: conversasNomeadas });
+    return jsonResponse({ ok: true, total: contatos.length, com_nome: comNome.length, conversas_nomeadas: conversasNomeadas, erros_conversas: errosConversas });
   }
 
   // ------------------------------------------------------------------------ fotos
