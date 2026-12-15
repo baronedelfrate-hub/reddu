@@ -349,13 +349,13 @@ export default function PedidosCardapioPage() {
             <title>Pedido #${pedido.numero_pedido}</title>
             <style>
               * { margin: 0; padding: 0; box-sizing: border-box; }
-              body { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #000; width: 80mm; padding: 3mm 6mm; overflow-wrap: anywhere; }
+              body { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #000; width: 80mm; padding: 3mm 9mm 3mm 6mm; overflow-wrap: anywhere; }
               @page { size: 80mm auto; margin: 0mm; }
               .center { text-align: center; }
               .bold { font-weight: bold; }
               .titulo { font-size: 16px; font-weight: bold; }
               .divisor { border-top: 1px dashed #000; margin: 2mm 0; }
-              /* a impressora térmica corta ~4 mm de cada lado do papel de 80 mm: por isso as margens laterais de 6 mm */
+              /* a impressora térmica corta as bordas do papel de 80 mm, mais a direita que a esquerda (medido em impressão real): margem de 6 mm à esquerda e 9 mm à direita */
               .linha { display: flex; justify-content: space-between; gap: 2mm; margin-top: 1mm; }
               .linha > :last-child, .total > :last-child { white-space: nowrap; flex-shrink: 0; }
               .sabor { padding-left: 3mm; font-size: 11px; }
