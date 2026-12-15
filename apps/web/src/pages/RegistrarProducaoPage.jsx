@@ -8,14 +8,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2, Plus, ArrowLeft, Factory, CheckCircle2, Package, Calendar, Hash, RotateCcw } from 'lucide-react';
+import { Loader2, Plus, ArrowLeft, Factory, CheckCircle2, Package, Calendar, Hash, RotateCcw, ArrowRightLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import LoteTypeSelector from '@/components/lotes/LoteTypeSelector';
 import { useLoteManagement } from '@/hooks/useLoteManagement';
 import { validateMovimentacaoData } from '@/utils/movimentacaoValidator';
 
 export default function RegistrarProducaoPage() {
-  const { empresaId } = useAuth();
+  const { empresaId, currentUser } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { checkLoteExists, validateManualLote, generateAutomaticLote, createLote } = useLoteManagement();
@@ -44,6 +44,9 @@ export default function RegistrarProducaoPage() {
   const [loteType, setLoteType] = useState('automatico');
   const [numeroLoteManual, setNumeroLoteManual] = useState('');
   const [loteValidationError, setLoteValidationError] = useState('');
+  const [locaisDestino, setLocaisDestino] = useState([]); // locais para onde dá pra transferir logo após produzir
+  const [transferirPara, setTransferirPara] = useState(''); // '' = não transferir
+  const [qtdTransferir, setQtdTransferir] = useState('');
   const [buscaProduto, setBuscaProduto] = useState('');
   const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const produtosFiltrados = (() => {
@@ -54,9 +57,15 @@ export default function RegistrarProducaoPage() {
   })();
 
   useEffect(() => {
-    if (empresaId) { fetchProdutos(); fetchRecentProducoes(); }
+    if (empresaId) { fetchProdutos(); fetchRecentProducoes(); fetchLocais(); }
     else setIsLoading(false);
   }, [empresaId]);
+
+  const fetchLocais = async () => {
+    const { data } = await supabase.from('locais').select('id, nome, tipo').eq('empresa_id', empresaId).order('nome');
+    // o Estoque Central é onde a produção entra; os demais podem receber a transferência
+    setLocaisDestino((data || []).filter((l) => !/estoque central/i.test(l.nome || '')));
+  };
 
   const fetchProdutos = async () => {
     try {
@@ -108,6 +117,11 @@ export default function RegistrarProducaoPage() {
       if (new Date(year, month - 1, day) <= today) errors.data_validade = "A data de validade deve ser futura.";
     }
 
+    if (transferirPara) {
+      const qT = parseInt(qtdTransferir || formData.quantidade, 10);
+      if (!qT || qT <= 0 || qT > parseInt(formData.quantidade, 10)) errors.transferir = 'A quantidade a transferir deve ser de 1 até a quantidade produzida.';
+    }
+
     if (Object.keys(errors).length > 0) {
       toast({ title: 'Verifique os campos', description: Object.values(errors).join(' | '), variant: 'destructive' });
       setIsSubmitting(false); return;
@@ -153,7 +167,38 @@ export default function RegistrarProducaoPage() {
         });
       }
 
-      setSuccessData({ lote_id: finalNumeroLote, produto_nome: produtoNome, data_validade: formatDateBR(formData.data_validade), quantidade: qtd });
+      // Transferência opcional logo após produzir (evita trocar de tela).
+      let transferenciaMsg = '';
+      if (transferirPara && loteData) {
+        const qT = parseInt(qtdTransferir || formData.quantidade, 10);
+        const destino = locaisDestino.find((l) => l.id === transferirPara);
+        try {
+          if ((destino?.nome || '').trim().toUpperCase() === 'ESTOQUE MÓVEL') {
+            // Estoque Móvel: gera carregamento pendente, liberado só depois da conferência.
+            const { data: carregamento, error: e1 } = await supabase.from('carregamentos_pendentes')
+              .insert({ empresa_id: empresaId, origem_id: localId, destino_id: transferirPara, status: 'pendente', criado_por: currentUser?.id || null })
+              .select('id').single();
+            if (e1) throw e1;
+            const { error: e2 } = await supabase.from('carregamentos_pendentes_itens').insert([{
+              carregamento_id: carregamento.id, produto_id: formData.produto_id, lote_id: loteData.id,
+              numero_lote: finalNumeroLote, tipo_lote: 'base', unidades_por_bandeja: null, quantidade_esperada: qT,
+            }]);
+            if (e2) throw e2;
+            transferenciaMsg = `${fmtNum(qT)} un. aguardando conferência para ${destino.nome}`;
+          } else {
+            const { error: e3 } = await supabase.rpc('transferir_estoque_rpc', {
+              p_empresa_id: empresaId, p_lote_id: loteData.id, p_local_origem_id: localId, p_local_destino_id: transferirPara,
+              p_quantidade: qT, p_produto_id: formData.produto_id, p_tipo_lote: 'base', p_unidades_por_bandeja: null,
+            });
+            if (e3) throw e3;
+            transferenciaMsg = `${fmtNum(qT)} un. transferidas para ${destino?.nome || 'o destino'}`;
+          }
+        } catch (errT) {
+          toast({ title: 'Lote criado, mas a transferência falhou', description: `${errT.message}. Faça a transferência em Transferência de Estoque.`, variant: 'destructive', duration: 10000 });
+        }
+      }
+
+      setSuccessData({ lote_id: finalNumeroLote, produto_nome: produtoNome, data_validade: formatDateBR(formData.data_validade), quantidade: qtd, transferencia: transferenciaMsg });
       setShowSuccess(true);
       fetchRecentProducoes();
 
@@ -162,7 +207,7 @@ export default function RegistrarProducaoPage() {
         className: 'bg-green-600 text-white border-none', duration: 5000,
       });
 
-      setTimeout(() => { setFormData(initialFormState); setNumeroLoteManual(''); setLoteType('automatico'); }, 3000);
+      setTimeout(() => { setFormData(initialFormState); setNumeroLoteManual(''); setLoteType('automatico'); setTransferirPara(''); setQtdTransferir(''); }, 3000);
       setTimeout(() => setShowSuccess(false), 6000);
     } catch (err) {
       toast({ title: 'Erro ao criar lote', description: err.message, variant: 'destructive' });
@@ -206,6 +251,7 @@ export default function RegistrarProducaoPage() {
                 <p className="text-green-700 text-sm mt-1">
                   <strong>{successData.produto_nome}</strong> · Lote <strong>{successData.lote_id}</strong> · {fmtNum(successData.quantidade)} unidades · Val: {successData.data_validade}
                 </p>
+                {successData.transferencia && <p className="text-green-800 text-sm mt-1 font-semibold" data-testid="msg-transferencia">→ {successData.transferencia}</p>}
               </div>
             </div>
           )}
@@ -310,6 +356,37 @@ export default function RegistrarProducaoPage() {
                           disabled={isSubmitting} style={{ fontSize: '16px' }}
                         />
                       </div>
+                    </div>
+
+                    {/* Transferir logo após produzir (opcional) */}
+                    <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50/60 p-4" data-testid="bloco-transferir">
+                      <Label className="text-sm font-semibold text-gray-700 flex items-center gap-1.5">
+                        <ArrowRightLeft className="h-4 w-4 text-gray-400" /> Transferir para outro estoque (opcional)
+                      </Label>
+                      <Select value={transferirPara || 'nenhum'} onValueChange={(v) => { setTransferirPara(v === 'nenhum' ? '' : v); setQtdTransferir(''); }} disabled={isSubmitting}>
+                        <SelectTrigger className="h-11 bg-white border-gray-200" data-testid="select-transferir-para">
+                          <SelectValue placeholder="Não transferir agora" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="nenhum">Não transferir agora</SelectItem>
+                          {locaisDestino.map((l) => <SelectItem key={l.id} value={l.id}>{l.nome}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      {transferirPara && (
+                        <div className="space-y-1">
+                          <Label className="text-xs font-semibold text-gray-600">Quantidade a transferir (padrão: tudo o que foi produzido)</Label>
+                          <Input
+                            type="number" min="1" max={formData.quantidade || undefined}
+                            value={qtdTransferir} onChange={(e) => setQtdTransferir(e.target.value)}
+                            placeholder={formData.quantidade ? String(formData.quantidade) : 'Quantidade'}
+                            className="h-10 bg-white" disabled={isSubmitting} style={{ fontSize: '16px' }}
+                            data-testid="input-qtd-transferir"
+                          />
+                          {/ESTOQUE M[ÓO]VEL/i.test(locaisDestino.find((l) => l.id === transferirPara)?.nome || '') && (
+                            <p className="text-[11px] text-amber-700">Estoque Móvel: gera um carregamento que só é liberado depois da conferência.</p>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Preview do lote */}

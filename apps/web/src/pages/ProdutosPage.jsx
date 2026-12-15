@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/customSupabaseClient';
@@ -177,6 +178,27 @@ export default function ProdutosPage() {
     );
     setFormOpen(true);
   };
+
+  // Atalho vindo do PDV rápido: /dashboard/produtos?novo=1 abre o cadastro vazio;
+  // ?editar=<id> abre o cadastro daquele produto. Roda uma vez, depois que a lista carregou.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const atalhoAplicado = useRef(false);
+  useEffect(() => {
+    if (atalhoAplicado.current || loading) return;
+    const editarId = searchParams.get('editar');
+    const novo = searchParams.get('novo');
+    if (!editarId && !novo) return;
+    atalhoAplicado.current = true;
+    if (editarId) {
+      const alvo = produtos.find((x) => x.id === editarId);
+      if (alvo) handleOpenForm(alvo);
+      else toast({ title: 'Produto não encontrado', description: 'Procure o produto na lista abaixo.', variant: 'destructive' });
+    } else {
+      handleOpenForm();
+    }
+    setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, produtos, searchParams]);
 
   const handleCloseForm = () => {
     setFormOpen(false);
