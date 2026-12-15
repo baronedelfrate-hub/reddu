@@ -110,7 +110,7 @@ export function imprimirCupomPedido(pedido, empresaNome) {
           <title>Pedido #${pedido.numero_pedido}</title>
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
-            body { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #000; width: 80mm; padding: 3mm 9mm 3mm 6mm; overflow-wrap: anywhere; }
+            body { font-family: Arial, Helvetica, sans-serif; font-weight: 700; font-size: 13px; color: #000; width: 80mm; padding: 3mm 9mm 3mm 6mm; overflow-wrap: anywhere; }
             @page { size: 80mm auto; margin: 0mm; }
             .center { text-align: center; }
             .bold { font-weight: bold; }
@@ -118,8 +118,8 @@ export function imprimirCupomPedido(pedido, empresaNome) {
             .divisor { border-top: 1px dashed #000; margin: 2mm 0; }
             .linha { display: flex; justify-content: space-between; gap: 2mm; margin-top: 1mm; }
             .linha > :last-child, .total > :last-child { white-space: nowrap; flex-shrink: 0; }
-            .origem { font-size: 10px; color: #333; }
-              .sabor { padding-left: 3mm; font-size: 11px; }
+            .origem { font-size: 11px; color: #000; }
+              .sabor { padding-left: 3mm; font-size: 12px; }
             .info { margin-top: 1mm; }
             .total { display: flex; justify-content: space-between; gap: 2mm; font-size: 14px; font-weight: bold; margin-top: 2mm; }
           </style>
