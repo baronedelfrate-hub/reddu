@@ -349,17 +349,19 @@ export default function PedidosCardapioPage() {
             <title>Pedido #${pedido.numero_pedido}</title>
             <style>
               * { margin: 0; padding: 0; box-sizing: border-box; }
-              body { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #000; width: 80mm; padding: 3mm; }
+              body { font-family: 'Courier New', Courier, monospace; font-size: 12px; color: #000; width: 80mm; padding: 3mm 6mm; overflow-wrap: anywhere; }
               @page { size: 80mm auto; margin: 0mm; }
               .center { text-align: center; }
               .bold { font-weight: bold; }
               .titulo { font-size: 16px; font-weight: bold; }
               .divisor { border-top: 1px dashed #000; margin: 2mm 0; }
-              .linha { display: flex; justify-content: space-between; margin-top: 1mm; }
+              /* a impressora térmica corta ~4 mm de cada lado do papel de 80 mm: por isso as margens laterais de 6 mm */
+              .linha { display: flex; justify-content: space-between; gap: 2mm; margin-top: 1mm; }
+              .linha > :last-child, .total > :last-child { white-space: nowrap; flex-shrink: 0; }
               .sabor { padding-left: 3mm; font-size: 11px; }
               .origem { font-size: 10px; color: #333; }
               .info { margin-top: 1mm; }
-              .total { display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; margin-top: 2mm; }
+              .total { display: flex; justify-content: space-between; gap: 2mm; font-size: 14px; font-weight: bold; margin-top: 2mm; }
             </style>
           </head>
           <body>
