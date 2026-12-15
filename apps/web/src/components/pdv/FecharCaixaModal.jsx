@@ -45,8 +45,10 @@ if (resumoData) {
       resumoData.por_forma_pagamento[key] = Math.trunc((resumoData.por_forma_pagamento[key] || 0) * 100) / 100;
     });
     // Recalcular total_geral a partir dos valores já truncados
-    resumoData.total_geral = Object.values(resumoData.por_forma_pagamento)
-      .reduce((acc, val) => acc + val, 0);
+    // Boleto é venda a receber: não entra no total recebido do caixa (aparece em linha separada).
+    resumoData.total_geral = Object.entries(resumoData.por_forma_pagamento)
+      .filter(([forma]) => forma !== 'boleto')
+      .reduce((acc, [, val]) => acc + val, 0);
     resumoData.total_geral = Math.trunc(resumoData.total_geral * 100) / 100;
   } else {
     resumoData.total_geral = Math.trunc((resumoData.total_geral || 0) * 100) / 100;
@@ -181,6 +183,12 @@ const totalEsperado = Math.trunc(calculateFinalBalance(caixaAberto?.valor_inicia
                 <span className="text-gray-600 ml-2">Outros / Não Informado:</span>
                 <span>{formatCurrency((resumo.por_forma_pagamento?.outros || 0) + (resumo.por_forma_pagamento?.nao_informado || 0))}</span>
               </div>
+              {(resumo.por_forma_pagamento?.boleto || 0) > 0 && (
+                <div className="flex justify-between text-amber-700">
+                  <span className="ml-2">Boleto (a receber, fora do caixa):</span>
+                  <span>{formatCurrency(resumo.por_forma_pagamento.boleto)}</span>
+                </div>
+              )}
               <div className="flex justify-between font-medium text-green-700 mt-1">
                 <span className="ml-2">Total Recebido:</span>
                 <span>+{formatCurrency(totalVendas)}</span>

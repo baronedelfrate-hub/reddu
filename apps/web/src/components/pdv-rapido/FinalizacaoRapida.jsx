@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { formatUnit, formatMoney } from '@/utils/currencyFormatter';
-import { Banknote, QrCode, CreditCard, Loader2, X, Wallet } from 'lucide-react';
+import { Banknote, QrCode, CreditCard, Loader2, X, Wallet, FileText } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import CupomInput from './CupomInput';
 import TaxaMotoboy from './TaxaMotoboy';
@@ -106,6 +106,15 @@ export default function FinalizacaoRapida({
       return;
     }
 
+    // Boleto precisa de pagador: CPF ou CNPJ completo e válido.
+    if (payments.some((p) => p.method === 'boleto')) {
+      const digitos = (cpfCliente || '').replace(/\D/g, '');
+      if (digitos.length !== 11 && digitos.length !== 14) {
+        toast({ title: 'Boleto precisa do cliente', description: 'Informe o CPF/CNPJ do cliente (ou busque o cliente) antes de finalizar.', variant: 'destructive' });
+        return;
+      }
+    }
+
     // CRITICAL FIX: Validate payment only if total > 0
     if (total > 0 && !isComplete) {
       const missingAmount = remaining;
@@ -138,6 +147,7 @@ export default function FinalizacaoRapida({
     if (method === 'pix') return 'Pix';
     if (method === 'cartao_debito') return 'Débito';
     if (method === 'cartao_credito') return 'Crédito';
+    if (method === 'boleto') return 'Boleto';
     return method;
   };
 
@@ -186,7 +196,7 @@ export default function FinalizacaoRapida({
         </div>
 
         <div className="p-4 bg-white shrink-0">
-          <div className="grid grid-cols-4 gap-2 mb-5">
+          <div className="grid grid-cols-5 gap-2 mb-5">
             <Button
               disabled={cartVazio || isSubmitting || remaining <= 0}
               className="h-12 flex flex-col gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 disabled:opacity-50"
@@ -226,6 +236,17 @@ export default function FinalizacaoRapida({
               <CreditCard className="w-4 h-4" />
               <span className="font-bold text-[10px] tracking-wide">Crédito</span>
             </Button>
+
+            <Button
+              disabled={cartVazio || isSubmitting || remaining <= 0}
+              className="h-12 flex flex-col gap-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 disabled:opacity-50"
+              onClick={() => handleOpenModal('boleto')}
+              variant="outline"
+              data-testid="btn-pagamento-boleto"
+            >
+              <FileText className="w-4 h-4" />
+              <span className="font-bold text-[10px] tracking-wide">Boleto</span>
+            </Button>
           </div>
 
           <div className="space-y-2">
@@ -242,6 +263,7 @@ export default function FinalizacaoRapida({
                       {p.method === 'dinheiro' && <Banknote className="w-4 h-4 text-emerald-600" />}
                       {p.method === 'pix' && <QrCode className="w-4 h-4 text-sky-600" />}
                       {p.method.startsWith('cartao') && <CreditCard className="w-4 h-4 text-violet-600" />}
+                      {p.method === 'boleto' && <FileText className="w-4 h-4 text-amber-600" />}
                       {getMethodName(p.method)}
                     </span>
                     <div className="flex items-center gap-3">

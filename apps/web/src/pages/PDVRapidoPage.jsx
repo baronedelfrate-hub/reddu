@@ -5,6 +5,7 @@ import PedidosCardapioMiniKanban from '@/components/PedidosCardapioMiniKanban';
 import GridProdutos from '@/components/pdv-rapido/GridProdutos';
 import ListaItemsVenda from '@/components/pdv-rapido/ListaItemsVenda';
 import FinalizacaoRapida from '@/components/pdv-rapido/FinalizacaoRapida';
+import EmitirBoletoVendaDialog from '@/components/pdv-rapido/EmitirBoletoVendaDialog';
 import AbrirCaixaModal from '@/components/pdv/AbrirCaixaModal';
 import FecharCaixaModal from '@/components/pdv/FecharCaixaModal';
 import PrintReceiptDialog from '@/components/pdv/PrintReceiptDialog';
@@ -260,6 +261,9 @@ export default function PDVRapidoPage() {
     clearPayments();
   };
 
+  // Venda paga (em parte ou no todo) em boleto: depois de registrar a venda abre a emissão do boleto.
+  const [boletoVenda, setBoletoVenda] = useState(null); // { documento, valor, vendaRef, notaChave }
+
   const handleFinalize = async (finalizeData = {}) => {
     const { cpfCliente } = finalizeData;
 
@@ -317,6 +321,11 @@ export default function PDVRapidoPage() {
           className: "bg-emerald-600 text-white border-none",
         });
 
+        const valorBoleto = Math.round(truncatedPayments.filter((p) => p.method === 'boleto').reduce((acc, p) => acc + Number(p.value || 0), 0) * 100) / 100;
+        if (valorBoleto > 0) {
+          setBoletoVenda({ documento: cpfCliente || '', valor: valorBoleto, vendaRef: res.cliente_referencia || '', notaChave: '' });
+        }
+
         // Setup immediate pending state for Badge
         setNfceStatusData({ status_fiscal: 'pendente' });
 
@@ -343,6 +352,8 @@ export default function PDVRapidoPage() {
                   nfe_chave: emissaoRes.nfe_chave,
                   nfe_id: emissaoRes.nfe_id
                 });
+                // número da nota chega para a emissão do boleto, se a janela estiver aberta
+                setBoletoVenda((b) => (b ? { ...b, notaChave: emissaoRes.nfe_chave || '' } : b));
 
                 toast({
                   title: "Sucesso!",
@@ -648,6 +659,15 @@ export default function PDVRapidoPage() {
             onSuccess={() => updateSaldo(caixaAberto)}
           />
         )}
+
+        <EmitirBoletoVendaDialog
+          open={!!boletoVenda}
+          onClose={() => setBoletoVenda(null)}
+          documento={boletoVenda?.documento}
+          valor={boletoVenda?.valor}
+          vendaRef={boletoVenda?.vendaRef}
+          notaChave={boletoVenda?.notaChave}
+        />
 
         {caixaAberto && (
           <FecharCaixaModal
