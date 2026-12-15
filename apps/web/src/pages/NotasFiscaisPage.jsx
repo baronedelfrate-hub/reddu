@@ -114,7 +114,7 @@ export default function NotasFiscaisPage() {
       const fim = `${ate}T23:59:59`;
       const status = ['emitido', 'erro', 'cancelado'];
 
-      const [vendasRes, reabRes, consRes] = await Promise.all([
+      const [vendasRes, reabRes, consRes, cliRes] = await Promise.all([
         supabase.from('vendas')
           .select('id, canal_venda, cliente_referencia, data_venda, created_at, total_final, status_fiscal, nfe_chave, nfe_url_pdf, nfe_erro_mensagem, cpf_cliente')
           .eq('empresa_id', empresaId).in('status_fiscal', status)
@@ -130,19 +130,23 @@ export default function NotasFiscaisPage() {
           .eq('pedidos_consignado.empresa_id', empresaId).in('status_fiscal', status)
           .gte('pedidos_consignado.gerado_em', ini).lte('pedidos_consignado.gerado_em', fim)
           .limit(LIMITE_POR_ORIGEM),
+        // Razão social pelo CPF/CNPJ, a partir do cadastro de clientes (Fiscal > Cobranças). Se falhar, a coluna fica em branco.
+        supabase.from('clientes_cobranca').select('documento, razao_social').eq('empresa_id', empresaId),
       ]);
+      const nomePorDoc = new Map((cliRes.data || []).map((c) => [String(c.documento || '').replace(/\D/g, ''), c.razao_social]));
+      const razaoDe = (doc) => nomePorDoc.get(String(doc || '').replace(/\D/g, '')) || '';
       if (vendasRes.error) throw vendasRes.error;
       if (reabRes.error) throw reabRes.error;
       if (consRes.error) throw consRes.error;
 
       const vendas = (vendasRes.data || []).map((v) => ({
         id: `v-${v.id}`, fonte: 'vendas', fonteId: v.id, data: v.data_venda || v.created_at, origem: v.canal_venda || 'OUTROS',
-        descricao: v.cliente_referencia || 'Consumidor', valor: v.total_final, doc: v.cpf_cliente,
+        descricao: v.cliente_referencia || 'Consumidor', valor: v.total_final, doc: v.cpf_cliente, razao: razaoDe(v.cpf_cliente),
         chave: chaveLimpa(v.nfe_chave) || null, pdf: v.nfe_url_pdf, status: normStatus(v.status_fiscal), erro: v.nfe_erro_mensagem,
       }));
       const mercado = (rows, origemNome, chavePedido) => agruparPorChave((rows || []).map((m) => ({
         id: `${origemNome}-${m.id}`, fonte: origemNome.toLowerCase(), fonteId: m.id, data: m[chavePedido]?.gerado_em, origem: origemNome,
-        descricao: m.locais?.nome || 'Mercado', valor: m.valor_total, doc: m.cpf_cnpj_utilizado,
+        descricao: m.locais?.nome || 'Mercado', valor: m.valor_total, doc: m.cpf_cnpj_utilizado, razao: razaoDe(m.cpf_cnpj_utilizado),
         chave: chaveLimpa(m.nfe_chave) || null, pdf: m.nfe_url_pdf, status: normStatus(m.status_fiscal), erro: m.nfe_erro_mensagem,
       })));
 
@@ -172,6 +176,7 @@ export default function NotasFiscaisPage() {
       if (situacao !== 'todas' && n.status !== situacao) return false;
       if (!termo) return true;
       return String(n.descricao || '').toLowerCase().includes(termo)
+        || String(n.razao || '').toLowerCase().includes(termo)
         || String(n.chave || '').includes(termo)
         || (termoNum.length >= 3 && String(n.doc || '').replace(/\D/g, '').includes(termoNum))
         || (termoNum.length >= 6 && String(n.chave || '').includes(termoNum));
@@ -428,6 +433,7 @@ export default function NotasFiscaisPage() {
                   <th className="text-left px-3 py-2 font-semibold">Data</th>
                   <th className="text-left px-3 py-2 font-semibold">Origem</th>
                   <th className="text-left px-3 py-2 font-semibold">Cliente / Mercado</th>
+                  <th className="text-left px-3 py-2 font-semibold hidden md:table-cell">Razão social</th>
                   <th className="text-right px-3 py-2 font-semibold">Valor</th>
                   <th className="text-left px-3 py-2 font-semibold hidden lg:table-cell">CPF/CNPJ</th>
                   <th className="text-center px-3 py-2 font-semibold">Situação</th>
@@ -443,6 +449,7 @@ export default function NotasFiscaisPage() {
                       <span className="font-medium">{n.descricao}</span>
                       {n.chave && <p className="text-[11px] text-gray-400 font-mono truncate" title={n.chave}>{modeloNota(n.chave) && <span className="font-sans font-semibold text-gray-500 mr-1">{modeloNota(n.chave)}</span>}{n.chave}</p>}
                     </td>
+                    <td className="px-3 py-2 text-gray-700 max-w-[260px] hidden md:table-cell" data-testid="razao-social-nota">{n.razao || <span className="text-gray-300">—</span>}</td>
                     <td className="px-3 py-2 text-right font-semibold text-gray-900 whitespace-nowrap">{fmtMoeda(n.valor)}</td>
                     <td className="px-3 py-2 text-gray-600 whitespace-nowrap hidden lg:table-cell">{fmtDoc(n.doc)}</td>
                     <td className="px-3 py-2 text-center">

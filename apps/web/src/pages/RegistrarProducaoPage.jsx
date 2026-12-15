@@ -44,6 +44,14 @@ export default function RegistrarProducaoPage() {
   const [loteType, setLoteType] = useState('automatico');
   const [numeroLoteManual, setNumeroLoteManual] = useState('');
   const [loteValidationError, setLoteValidationError] = useState('');
+  const [buscaProduto, setBuscaProduto] = useState('');
+  const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const produtosFiltrados = (() => {
+    const termo = semAcento(buscaProduto).trim();
+    if (!termo) return produtos;
+    // o produto já escolhido continua na lista, para o campo não ficar em branco
+    return produtos.filter((p) => p.id === formData.produto_id || termo.split(/\s+/).every((parte) => semAcento(p.nome).includes(parte)));
+  })();
 
   useEffect(() => {
     if (empresaId) { fetchProdutos(); fetchRecentProducoes(); }
@@ -224,12 +232,27 @@ export default function RegistrarProducaoPage() {
                       <Label className="text-sm font-semibold text-gray-700 flex items-center gap-1.5">
                         <Package className="h-4 w-4 text-gray-400" /> Produto Produzido <span className="text-red-500">*</span>
                       </Label>
+                      <Input
+                        value={buscaProduto}
+                        onChange={(e) => setBuscaProduto(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          const primeiro = produtosFiltrados.find((p) => p.id !== formData.produto_id) || produtosFiltrados[0];
+                          if (primeiro) { handleChange('produto_id', primeiro.id); setBuscaProduto(''); }
+                        }}
+                        placeholder="Digite o nome do produto para buscar..."
+                        className="h-10 mb-2 bg-white"
+                        disabled={isSubmitting}
+                        data-testid="busca-produto-producao"
+                      />
                       <Select value={formData.produto_id} onValueChange={(v) => handleChange('produto_id', v)} disabled={isSubmitting}>
                         <SelectTrigger className="h-11 bg-gray-50 border-gray-200 focus:border-blue-400">
                           <SelectValue placeholder="Selecione o produto fabricado..." />
                         </SelectTrigger>
                         <SelectContent>
-                          {produtos.map(p => <SelectItem key={p.id} value={p.id}>{p.nome}</SelectItem>)}
+                          {produtosFiltrados.map(p => <SelectItem key={p.id} value={p.id}>{p.nome}</SelectItem>)}
+                          {produtosFiltrados.length === 0 && <p className="px-3 py-2 text-sm text-gray-500">Nenhum produto encontrado.</p>}
                         </SelectContent>
                       </Select>
                       {selectedProduto && (
