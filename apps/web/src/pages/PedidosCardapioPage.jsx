@@ -10,7 +10,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import {
-  Loader2, ShoppingBag, Phone, MapPin, Store, Clock, XCircle, ChevronRight, Eye, RotateCcw, CalendarClock, BellRing, Printer, Wallet, Archive, ArchiveRestore, Receipt, Timer,
+  Loader2, ShoppingBag, Phone, MapPin, Store, Clock, XCircle, ChevronRight, Eye, RotateCcw, CalendarClock, BellRing, Printer, Wallet, Archive, ArchiveRestore, Receipt, Timer, RefreshCw,
 } from 'lucide-react';
 import RegistrarPagamentoModal from '@/components/pedidos-cardapio/RegistrarPagamentoModal';
 import { useNFCeEmission } from '@/hooks/useNFCeEmission';
@@ -177,6 +177,64 @@ export default function PedidosCardapioPage() {
     const interval = setInterval(() => loadData(true), 5000);
     return () => clearInterval(interval);
   }, [loadData]);
+
+  // Pix pela Cielo: o status só muda se alguém perguntar à Cielo. Antes isso só
+  // acontecia com a tela do cliente aberta; se ele fechava depois de pagar (ou o
+  // aviso automático da Cielo não chegava), o pedido ficava "Aguardando PIX" pra
+  // sempre. Aqui a tela da equipe pergunta sozinha (a cada 20 s, só pedidos
+  // recentes) e também por botão. Quando a Cielo diz que pagou, a função grava
+  // "pago" e o loadData avança o pedido pra Confirmado (e imprime).
+  const [verificandoPagamentoId, setVerificandoPagamentoId] = useState(null);
+  const pedidosRef = useRef([]);
+  useEffect(() => { pedidosRef.current = pedidos; }, [pedidos]);
+
+  const verificarPagamentoCielo = useCallback(async (lista) => {
+    const resultados = await Promise.all(lista.map(async (p) => {
+      try {
+        const { data, error } = await supabase.functions.invoke('cielo-verificar-pagamento', { body: { pedido_id: p.id } });
+        if (error) return { pedido: p, status: null };
+        return { pedido: p, status: data?.status ?? null };
+      } catch {
+        return { pedido: p, status: null };
+      }
+    }));
+    if (resultados.some((r) => r.status && r.status !== 'pendente')) await loadData(true);
+    return resultados;
+  }, [loadData]);
+
+  // Chave dos Pix da Cielo ainda pendentes: quando muda (pedido novo, ou a lista acabou
+  // de carregar), já consulta na hora em vez de esperar o próximo ciclo de 20 s.
+  const chavePixPendentes = pedidos
+    .filter((p) => p.cielo_payment_id && p.forma_pagamento_online && p.status_pagamento === 'pendente' && p.status !== 'CANCELADO')
+    .map((p) => p.id).join(',');
+
+  useEffect(() => {
+    const checar = () => {
+      const limite = Date.now() - 48 * 3600 * 1000;
+      const pendentes = pedidosRef.current
+        .filter((p) => p.cielo_payment_id && p.forma_pagamento_online && p.status_pagamento === 'pendente' && p.status !== 'CANCELADO'
+          && new Date(p.created_at).getTime() > limite)
+        .slice(0, 5);
+      if (pendentes.length > 0) verificarPagamentoCielo(pendentes);
+    };
+    checar();
+    const interval = setInterval(checar, 20000);
+    return () => clearInterval(interval);
+  }, [verificarPagamentoCielo, chavePixPendentes]);
+
+  const verificarPagamentoManual = async (pedido) => {
+    if (verificandoPagamentoId) return;
+    setVerificandoPagamentoId(pedido.id);
+    try {
+      const [r] = await verificarPagamentoCielo([pedido]);
+      if (r?.status === 'pago') toast({ title: `Pedido #${pedido.numero_pedido}: pagamento confirmado`, className: 'bg-emerald-600 text-white border-none' });
+      else if (r?.status === 'falhou') toast({ title: `Pedido #${pedido.numero_pedido}: a Cielo informa que o pagamento falhou`, variant: 'destructive' });
+      else if (r?.status) toast({ title: `Pedido #${pedido.numero_pedido}: a Cielo ainda não confirmou o pagamento`, description: 'Pode levar alguns minutos. Tente de novo em instantes.' });
+      else toast({ title: 'Não consegui consultar a Cielo agora', description: 'Tente de novo em instantes.', variant: 'destructive' });
+    } finally {
+      setVerificandoPagamentoId(null);
+    }
+  };
 
   const rotuloFormaPagamento = (f) => {
     const mapa = {
@@ -679,6 +737,18 @@ export default function PedidosCardapioPage() {
                                 <span className="ml-1 inline-flex items-center text-[10px] bg-amber-100 text-amber-700 rounded-full px-1.5 py-0.5 align-middle">
                                   ⏳ Aguardando PIX
                                 </span>
+                              )}
+                              {pedido.cielo_payment_id && pedido.forma_pagamento_online && pedido.status_pagamento === 'pendente' && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); verificarPagamentoManual(pedido); }}
+                                  disabled={!!verificandoPagamentoId}
+                                  className="ml-1 inline-flex items-center gap-0.5 text-[10px] border border-amber-300 text-amber-800 rounded-full px-1.5 py-0.5 align-middle hover:bg-amber-50 disabled:opacity-60"
+                                  data-testid="btn-verificar-pagamento"
+                                  aria-label="Verificar pagamento na Cielo"
+                                >
+                                  {verificandoPagamentoId === pedido.id ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <RefreshCw className="h-2.5 w-2.5" />} Verificar pagamento
+                                </button>
                               )}
                               {pedido.forma_pagamento_online && pedido.status_pagamento === 'pago' && (
                                 <span className="ml-1 inline-flex items-center text-[10px] bg-green-100 text-green-700 rounded-full px-1.5 py-0.5 align-middle">
