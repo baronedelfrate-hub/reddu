@@ -127,7 +127,7 @@ Deno.serve(async (req) => {
       );
       if (/insufficient balance/i.test(msgBruta)) {
         return jsonResponse({
-          error: 'A Cielo recusou por falta de saldo disponível para devolver. O Pix talvez ainda não tenha sido liquidado: tente de novo mais tarde.',
+          error: 'A Cielo recusou o estorno por falta de saldo disponível na conta Cielo para devolver. Confira o saldo da conta e tente de novo; se persistir, fale com o suporte da Cielo.',
         }, 422);
       }
       return jsonResponse({ error: `A Cielo não aceitou o estorno${msgBruta ? ` (${msgBruta})` : ''}. Se persistir, faça pelo painel da Cielo.` }, 422);
