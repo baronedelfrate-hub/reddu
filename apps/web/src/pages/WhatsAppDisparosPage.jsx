@@ -137,6 +137,12 @@ export default function WhatsAppDisparosPage() {
   const [isImportando, setIsImportando] = useState(false);
   const [erroImportacao, setErroImportacao] = useState(null);
   const [isSalvandoCampanha, setIsSalvandoCampanha] = useState(false);
+  const [agendaAberta, setAgendaAberta] = useState(false);
+  const [agenda, setAgenda] = useState([]);
+  const [carregandoAgenda, setCarregandoAgenda] = useState(false);
+  const [buscaAgenda, setBuscaAgenda] = useState('');
+  const [somenteComNome, setSomenteComNome] = useState(false);
+  const [selecionadosAgenda, setSelecionadosAgenda] = useState(() => new Set());
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -205,6 +211,8 @@ export default function WhatsAppDisparosPage() {
     setContatosImportados([]);
     setColunasDetectadas([]);
     setErroImportacao(null);
+    setSelecionadosAgenda(new Set());
+    setBuscaAgenda('');
   };
 
   const handleFecharDialog = () => {
@@ -312,6 +320,80 @@ export default function WhatsAppDisparosPage() {
       }
     };
     reader.readAsBinaryString(file);
+  };
+
+  const abrirAgenda = async () => {
+    setAgendaAberta(true);
+    if (agenda.length > 0 || !empresaId) return;
+    setCarregandoAgenda(true);
+    try {
+      const todos = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from('whatsapp_contatos')
+          .select('id, nome, push_name, telefone')
+          .eq('empresa_id', empresaId)
+          .order('nome', { ascending: true, nullsFirst: false })
+          .range(from, from + 999);
+        if (error) throw error;
+        todos.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      setAgenda(
+        todos
+          .filter((c) => normalizarTelefone(c.telefone).length >= 10)
+          .map((c) => ({
+            id: c.id,
+            nome: (c.nome || c.push_name || '').trim(),
+            telefone: normalizarTelefone(c.telefone),
+          }))
+      );
+    } catch (error) {
+      toast({ title: 'Erro ao carregar contatos do WhatsApp', description: error.message, variant: 'destructive' });
+    } finally {
+      setCarregandoAgenda(false);
+    }
+  };
+
+  const agendaFiltrada = useMemo(() => {
+    const termo = buscaAgenda.trim().toLowerCase();
+    return agenda.filter((c) => {
+      if (somenteComNome && !c.nome) return false;
+      if (!termo) return true;
+      return c.nome.toLowerCase().includes(termo) || c.telefone.includes(termo.replace(/\D/g, '') || '\u0000');
+    });
+  }, [agenda, buscaAgenda, somenteComNome]);
+
+  const alternarContatoAgenda = (id) => {
+    setSelecionadosAgenda((prev) => {
+      const novo = new Set(prev);
+      if (novo.has(id)) novo.delete(id);
+      else novo.add(id);
+      return novo;
+    });
+  };
+
+  const selecionarFiltrados = () => {
+    setSelecionadosAgenda((prev) => {
+      const novo = new Set(prev);
+      agendaFiltrada.forEach((c) => novo.add(c.id));
+      return novo;
+    });
+  };
+
+  const usarContatosAgenda = () => {
+    const vistos = new Set();
+    const contatos = [];
+    for (const c of agenda) {
+      if (!selecionadosAgenda.has(c.id) || vistos.has(c.telefone)) continue;
+      vistos.add(c.telefone);
+      contatos.push({ nome: c.nome || null, telefone: c.telefone, variaveis: {} });
+    }
+    if (contatos.length === 0) return;
+    setContatosImportados(contatos);
+    setColunasDetectadas([]);
+    setErroImportacao(null);
+    setAgendaAberta(false);
   };
 
   const handleCriarCampanha = async (statusInicial) => {
@@ -728,13 +810,77 @@ export default function WhatsAppDisparosPage() {
           </div>
         </div>
 
+        {/* Diálogo: contatos do WhatsApp */}
+        <Dialog open={agendaAberta} onOpenChange={setAgendaAberta}>
+          <DialogContent className="sm:max-w-[560px] max-h-[90vh] flex flex-col">
+            <DialogHeader>
+              <DialogTitle className="text-gray-900">Contatos do WhatsApp</DialogTitle>
+              <DialogDescription className="text-gray-600">
+                Escolha quem vai receber a campanha. Envie só para quem conhece o seu número, para não arriscar bloqueio.
+              </DialogDescription>
+            </DialogHeader>
+            <Input
+              value={buscaAgenda}
+              onChange={(e) => setBuscaAgenda(e.target.value)}
+              placeholder="Buscar por nome ou telefone"
+              className="bg-white text-gray-900 border-gray-300"
+              data-testid="input-busca-agenda"
+            />
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={somenteComNome} onChange={(e) => setSomenteComNome(e.target.checked)} />
+              Mostrar só contatos com nome
+            </label>
+            <div className="flex items-center justify-between text-sm text-gray-600">
+              <span>
+                {agendaFiltrada.length} na lista · {selecionadosAgenda.size} selecionado(s)
+              </span>
+              <span className="flex gap-3">
+                <button type="button" className="text-primary hover:underline" onClick={selecionarFiltrados} data-testid="btn-selecionar-filtrados">
+                  Selecionar todos da lista
+                </button>
+                <button type="button" className="text-gray-500 hover:underline" onClick={() => setSelecionadosAgenda(new Set())}>
+                  Limpar
+                </button>
+              </span>
+            </div>
+            <div className="border border-gray-200 rounded-lg overflow-y-auto divide-y divide-gray-100 min-h-[160px] max-h-[40vh]">
+              {carregandoAgenda ? (
+                <div className="p-6 text-center"><Loader2 className="h-6 w-6 mx-auto animate-spin text-primary" /></div>
+              ) : agendaFiltrada.length === 0 ? (
+                <div className="p-6 text-center text-sm text-gray-500">
+                  Nenhum contato encontrado. Importe os contatos na tela de Conversas, se ainda não fez.
+                </div>
+              ) : (
+                agendaFiltrada.slice(0, 300).map((c) => (
+                  <label key={c.id} className="px-3 py-1.5 text-sm text-gray-700 flex items-center gap-2 cursor-pointer hover:bg-gray-50">
+                    <input type="checkbox" checked={selecionadosAgenda.has(c.id)} onChange={() => alternarContatoAgenda(c.id)} />
+                    <span className="flex-1 truncate">{c.nome || <span className="text-gray-400">Sem nome</span>}</span>
+                    <span className="text-gray-500 font-mono text-xs">{c.telefone}</span>
+                  </label>
+                ))
+              )}
+              {agendaFiltrada.length > 300 && (
+                <div className="px-3 py-1.5 text-xs text-gray-400 text-center">
+                  Mostrando 300 de {agendaFiltrada.length}. Use a busca ou "Selecionar todos da lista".
+                </div>
+              )}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setAgendaAberta(false)}>Cancelar</Button>
+              <Button onClick={usarContatosAgenda} disabled={selecionadosAgenda.size === 0} data-testid="btn-usar-selecionados">
+                Usar {selecionadosAgenda.size} contato(s)
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         {/* Diálogo: Nova Campanha */}
         <Dialog open={novaCampanhaOpen} onOpenChange={(open) => (open ? setNovaCampanhaOpen(true) : handleFecharDialog())}>
           <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="text-xl font-bold text-gray-900">Nova Campanha — Etapa {etapa} de 3</DialogTitle>
               <DialogDescription className="text-gray-600">
-                {etapa === 1 && 'Importe a lista de contatos (CSV ou Excel).'}
+                {etapa === 1 && 'Escolha contatos do WhatsApp ou importe uma lista (CSV ou Excel).'}
                 {etapa === 2 && 'Dê um nome e escreva a mensagem que será enviada.'}
                 {etapa === 3 && 'Configure a velocidade de disparo e confirme.'}
               </DialogDescription>
@@ -749,6 +895,16 @@ export default function WhatsAppDisparosPage() {
                   accept=".csv,.xlsx,.xls"
                   className="hidden"
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={abrirAgenda}
+                  data-testid="btn-usar-contatos-whatsapp"
+                >
+                  <Users className="h-4 w-4 mr-2" /> Escolher entre os contatos do WhatsApp
+                </Button>
+                <div className="text-center text-xs text-gray-400">ou</div>
                 <div
                   className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:border-primary hover:bg-gray-50 transition-colors"
                   onClick={() => fileInputRef.current?.click()}
