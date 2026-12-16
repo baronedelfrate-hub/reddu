@@ -1,4 +1,5 @@
 import LinhaDoTempoPedido from '@/components/cardapio/LinhaDoTempoPedido';
+import MascoteCoxinha from '@/components/cardapio/MascoteCoxinha';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useParams } from 'react-router-dom';
@@ -3441,7 +3442,9 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
                             <div className="pb-2 mb-1 border-b">
                               <p className="text-sm font-semibold text-gray-500 mb-1.5">Status</p>
                               {pedido.status === 'CANCELADO' || !['PENDENTE', 'CONFIRMADO', 'EM_PREPARO', 'PRONTO', 'ENTREGUE'].includes(pedido.status) ? (
-                              <div className="space-y-2">
+                              <div className="flex items-center gap-3">
+                              {pedido.status === 'CANCELADO' && <MascoteCoxinha estado="cancelado" style={{ width: 56, height: 'auto', flexShrink: 0 }} />}
+                              <div className="space-y-2 min-w-0">
                                 {pedido.historico.map((h, idx) => {
                                   const ultimo = idx === pedido.historico.length - 1;
                                   const cancelado = h.status === 'CANCELADO';
@@ -3460,6 +3463,7 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
                                     </div>
                                   );
                                 })}
+                              </div>
                               </div>
                               ) : (
                                 <LinhaDoTempoPedido status={pedido.status} tipoEntrega={pedido.tipo_entrega} historico={pedido.historico} formatHora={formatHora} cor={corCapa || '#dc2626'} />
