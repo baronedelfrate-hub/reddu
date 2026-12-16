@@ -21,15 +21,24 @@ function jsonResponse(body: unknown, status = 200) {
 
 const FUSO = 'America/Sao_Paulo';
 const brl = (v: unknown) => Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const capitalizar = (t: string) => t.split('-').map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join('-');
 
-// "Sexta-Feira 18/12/2026 às 13:00h"
+// "17/12/2026 às 13:00hrs"
 function dataAgendamentoExtenso(iso: string) {
   const d = new Date(iso);
-  const dia = capitalizar(d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: FUSO }));
   const data = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: FUSO });
   const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: FUSO });
-  return `${dia} ${data} às ${hora}h`;
+  return `${data} às ${hora}hrs`;
+}
+
+// O endereço do cardápio vem do Google com o número no fim ("Rua X - Bairro, Cidade - SP, Brasil, 474").
+// Põe o número depois da rua: "Rua X, 474 - Bairro, Cidade - SP, Brasil".
+function ajustarEndereco(endereco: unknown) {
+  const e = String(endereco ?? '').trim();
+  const m = e.match(/^(.+),\s*(\d{1,5}[A-Za-z]?|s\/?n)$/i);
+  if (!m) return e;
+  const [, resto, numero] = m;
+  const i = resto.indexOf(' - ');
+  return i > 0 ? `${resto.slice(0, i)}, ${numero}${resto.slice(i)}` : `${resto}, ${numero}`;
 }
 
 // Mesmo resumo usado na tela de pedidos ao confirmar (apps/web/src/utils/mensagemPedidoWhatsApp.js).
@@ -48,25 +57,29 @@ function blocoItens(itens: any[]) {
   for (const g of Object.values(grupos)) {
     if (!g.header) continue;
     const total = Number(g.header.subtotal ?? 0) + g.sabores.reduce((a, x) => a + Number(x.subtotal ?? 0), 0);
-    const sabores = g.sabores.map((x) => `${x.quantidade}x ${nome(x)}`).join('\n');
+    const sabores = g.sabores.map((x) => `${x.quantidade} - ${nome(x)}`).join('\n');
     linhas.push(`➡ *${g.header.quantidade}x ${nome(g.header)} = ${brl(total)}*${sabores ? `\n${sabores}` : ''}`);
   }
   return linhas.join('\n\n');
 }
 
 function detalhesPedido(pedido: any, itens: any[]) {
+  const entrega = pedido.tipo_entrega === 'entrega';
   const taxa = Number(pedido.taxa_entrega ?? 0);
   const desconto = Number(pedido.desconto_aplicado ?? 0);
-  const partes: string[] = [`*Itens:*\n${blocoItens(itens)}`];
-  partes.push(pedido.tipo_entrega === 'entrega'
-    ? [`🛵 *Delivery* ${taxa > 0 ? `(taxa de: *${brl(taxa)}*)` : '(taxa grátis)'}`, pedido.endereco_entrega ? `🏠 ${pedido.endereco_entrega}` : null].filter(Boolean).join('\n')
+  const endereco = ajustarEndereco(pedido.endereco_entrega);
+  const partes: string[] = [
+    `*${entrega ? 'Entrega' : 'Retirada'}: ${dataAgendamentoExtenso(pedido.data_agendamento)}*`,
+    `*Itens:*\n${blocoItens(itens)}`,
+  ];
+  partes.push(entrega
+    ? [`🛵 *Delivery* ${taxa > 0 ? `(taxa de: *${brl(taxa)}*)` : '(taxa grátis)'}`, endereco ? `🏠 ${endereco}` : null].filter(Boolean).join('\n')
     : '🏪 *Retirada na loja*');
-  const fim: string[] = [];
-  if (desconto > 0) fim.push(`🏷 Desconto: -${brl(desconto)}`);
+  if (desconto > 0) partes.push(`*Desconto: -${brl(desconto)}*`);
   const pagoOnline = pedido.forma_pagamento_online && pedido.status_pagamento === 'pago';
-  fim.push(pagoOnline ? `✅ *Pago online = ${brl(pedido.total)}*` : `*Valor a Pagar = ${brl(pedido.total)}*`);
-  if (!pagoOnline && pedido.pagamento_entrega_tipo === 'dinheiro' && Number(pedido.troco_para) > 0) fim.push(`💵 Troco para ${brl(pedido.troco_para)}`);
-  partes.push(fim.join('\n'));
+  const pagar: string[] = [pagoOnline ? `✅ *Pago online = ${brl(pedido.total)}*` : `*Valor a Pagar = ${brl(pedido.total)}*`];
+  if (!pagoOnline && pedido.pagamento_entrega_tipo === 'dinheiro' && Number(pedido.troco_para) > 0) pagar.push(`💵 Troco para ${brl(pedido.troco_para)}`);
+  partes.push(pagar.join('\n'));
   return partes.join('\n\n');
 }
 
@@ -134,12 +147,8 @@ Deno.serve(async (req) => {
         .eq('pedido_id', pedido.id)
         .order('created_at', { ascending: true });
       if (itens?.length) {
-        const personalizada = empresa.cardapio_config?.whatsapp_msg_recebido?.trim();
-        const abertura = personalizada
-          ? texto
-          : `Recebemos seu pedido *nº ${pedido.numero_pedido}* agendado para *${dataAgendamentoExtenso(pedido.data_agendamento)}* 🕙`;
-        texto = `${abertura}\n\n${detalhesPedido(pedido, itens)}`
-          + (personalizada ? '' : '\n\nJá estamos analisando, aguarde a confirmação. 🎉');
+        // Formato combinado com o cliente: abertura fixa em negrito + resumo completo.
+        texto = `*Obaa! Recebemos o seu pedido #${pedido.numero_pedido}!*\n\n${detalhesPedido(pedido, itens)}`;
       } else {
         const dataFormatada = new Date(pedido.data_agendamento).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
         texto += `\nAgendado para: ${dataFormatada}`;
