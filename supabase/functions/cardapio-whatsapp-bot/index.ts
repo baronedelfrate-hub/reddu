@@ -25,6 +25,16 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+// Saudação pelo horário de Brasília: bom dia (5h–11h59), boa tarde (12h–17h59), boa noite (resto).
+function saudacaoPorHorario(agora: Date = new Date()): string {
+  const hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false }).format(agora)) % 24;
+  if (hora >= 5 && hora < 12) return 'Bom dia';
+  if (hora >= 12 && hora < 18) return 'Boa tarde';
+  return 'Boa noite';
+}
+
+const SAUDACOES = ['Bom dia', 'Boa tarde', 'Boa noite'];
+
 async function enviarTexto(baseUrl: string, instanceName: string, apiKey: string, numero: string, texto: string) {
   const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
   const resp = await fetch(`${cleanBaseUrl}/message/sendText/${encodeURIComponent(instanceName)}`, {
@@ -240,10 +250,14 @@ Deno.serve(async (req) => {
     const baseLimpo = String(siteBaseUrl).replace(/\/+$/, '').replace(/\/cardapio\/[^/]+$/, '');
     const link = `${baseLimpo}/cardapio/${empresa.cardapio_slug}`;
     const templateBoasVindas = empresa.cardapio_config?.whatsapp_mensagem_boas_vindas?.trim()
-      || 'Bem-vindo ao {nome}! 🎉\n\nAcesse nosso cardápio digital e faça seu pedido:\n{link}\n\nSe quiser falar com um atendente, é só digitar *atendente*.';
-    const texto = templateBoasVindas
+      || '{saudacao}, tudo bem? 😊\n\nSegue o nosso cardápio digital de {nome}, é só montar o pedido por aqui:\n{link}\n\nQualquer dúvida é só escrever, ou digite *atendente* para falar com uma pessoa.';
+    const montarBoasVindas = (saudacao: string) => templateBoasVindas
+      .replaceAll('{saudacao}', saudacao)
       .replaceAll('{nome}', empresa.nome)
       .replaceAll('{link}', link);
+    const texto = montarBoasVindas(saudacaoPorHorario());
+    // A saudação muda ao longo do dia: a checagem de "já enviei" aceita qualquer uma das três versões.
+    const textosPossiveis = [...new Set(SAUDACOES.map(montarBoasVindas))];
 
     // Não repete a boas-vindas a cada mensagem do cliente: só reenvia se a última
     // boas-vindas dessa conversa for mais antiga que o intervalo (padrão 12h).
@@ -262,7 +276,7 @@ Deno.serve(async (req) => {
         .select('id')
         .eq('conversa_id', conversaBoasVindas.id)
         .eq('from_me', true)
-        .eq('conteudo', texto)
+        .in('conteudo', textosPossiveis)
         .gte('timestamp_mensagem', limite)
         .limit(1)
         .maybeSingle();

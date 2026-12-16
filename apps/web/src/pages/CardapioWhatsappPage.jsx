@@ -338,10 +338,10 @@ export default function CardapioWhatsappPage() {
                 id="msg-boas-vindas" rows={4}
                 value={mensagemBoasVindas}
                 onChange={(e) => setMensagemBoasVindas(e.target.value)}
-                placeholder={'Bem-vindo ao {nome}! 🎉\n\nAcesse nosso cardápio digital e faça seu pedido:\n{link}\n\nSe quiser falar com um atendente, é só digitar *atendente*.'}
+                placeholder={'{saudacao}, tudo bem? 😊\n\nSegue o nosso cardápio digital de {nome}, é só montar o pedido por aqui:\n{link}\n\nQualquer dúvida é só escrever, ou digite *atendente* para falar com uma pessoa.'}
               />
               <p className="text-xs text-gray-400 mt-1">
-                Deixe em branco pra usar a mensagem padrão (mostrada acima como exemplo). Use <code className="bg-gray-100 px-1 rounded">{'{nome}'}</code> pro nome da loja e <code className="bg-gray-100 px-1 rounded">{'{link}'}</code> pro link do cardápio — o sistema troca sozinho na hora de enviar.
+                Deixe em branco pra usar a mensagem padrão (mostrada acima como exemplo). Use <code className="bg-gray-100 px-1 rounded">{'{saudacao}'}</code> pra "Bom dia / Boa tarde / Boa noite" conforme o horário, <code className="bg-gray-100 px-1 rounded">{'{nome}'}</code> pro nome da loja e <code className="bg-gray-100 px-1 rounded">{'{link}'}</code> pro link do cardápio — o sistema troca sozinho na hora de enviar.
               </p>
             </div>
           )}
