@@ -93,21 +93,13 @@ export const dataAgendamentoISO = (dataHora: string | null) => (dataHora ? new D
 
 export const OBS_ROBO = 'Pedido montado pelo robô a partir do WhatsApp. Conferir os itens e o endereço antes de aceitar.';
 
-const PAGAMENTO: Record<string, string> = { dinheiro: 'dinheiro', cartao: 'cartão', pix: 'Pix' };
-const fmtDataHora = (s: string) => {
-  const [d, h] = s.split('T');
-  const [a, m, di] = d.split('-');
-  return `${di}/${m}/${a} às ${h}`;
-};
-const brl = (v: number) => `R$ ${v.toFixed(2).replace('.', ',')}`;
-
-export function mensagemPedidoAnotado(r: Rascunho, numero: number | string | null, extras: { taxa?: number | null; total?: number | null }): string {
-  const linhas = [`Pedido${numero ? ` nº ${numero}` : ''} anotado! ✅`, '', `• ${resumoItens(r.itens.filter((i) => i.ok))}`];
-  if (r.entrega === 'entrega') linhas.push(`• Entrega: ${enderecoCompleto(r)}${extras.taxa != null ? ` (taxa ${brl(extras.taxa)})` : ''}`);
-  else linhas.push('• Retirada na loja');
-  linhas.push(`• Para: ${r.data_hora ? fmtDataHora(r.data_hora) : 'o quanto antes'}`);
-  if (r.pagamento) linhas.push(`• Pagamento: ${PAGAMENTO[r.pagamento]}${r.troco_para ? ` (troco para ${brl(r.troco_para)})` : ''}`);
-  if (extras.total != null) linhas.push(`• Total: ${brl(extras.total)}`);
-  linhas.push('', 'Nossa equipe vai confirmar em instantes. Obrigado! 🙌');
-  return linhas.join('\n');
+// Mensagem logo depois que o robô cria o pedido. De propósito NÃO traz itens, valores,
+// endereço nem data: a equipe ainda vai conferir e ajustar o pedido. Os detalhes só vão
+// ao cliente quando a equipe confirma (mensagem de "pedido confirmado" da tela de pedidos).
+export function mensagemPedidoAnotado(numero: number | string | null): string {
+  return [
+    `Recebemos o seu pedido${numero ? ` nº ${numero}` : ''}! ✅`,
+    '',
+    'Nossa equipe vai conferir os detalhes e, assim que estiver tudo certo, enviamos a confirmação por aqui. Obrigado! 🙌',
+  ].join('\n');
 }

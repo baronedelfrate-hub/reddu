@@ -326,8 +326,7 @@ async function tratarBot(service: Cliente, corpo: any) {
     if (e) console.error('[pedido-por-conversa] erro ao gravar o bairro:', e.message);
   }
   await salvarEstado({ pedido_id: pedido.id, motivo: `pedido nº ${pedido.numero_pedido ?? '?'} criado (pendente)` });
-  const total = Number(pedido.total ?? pedido.valor_total);
-  await falar(mensagemPedidoAnotado(rascunho, pedido.numero_pedido ?? null, { taxa, total: Number.isFinite(total) && total > 0 ? total : null }));
+  await falar(mensagemPedidoAnotado(pedido.numero_pedido ?? null));
   return jsonResponse({ ok: true, acao: 'criou_pedido', pedido_id: pedido.id, numero_pedido: pedido.numero_pedido ?? null });
 }
 
