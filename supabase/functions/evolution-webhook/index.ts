@@ -57,7 +57,13 @@ function extrairConteudoMensagem(message: any): { tipo: string; conteudo: string
     return { tipo: 'sticker', conteudo: '[Figurinha]' };
   }
 
-  return { tipo: 'text', conteudo: '[Mensagem não suportada nesta versão]' };
+  // Mostra o tipo original (ex.: reactionMessage) para sabermos o que precisa ser tratado.
+  // Só os nomes das chaves técnicas, nunca o conteúdo da mensagem.
+  const chaves = Object.keys(message)
+    .filter((k) => k !== 'messageContextInfo' && /^[A-Za-z0-9]+$/.test(k))
+    .slice(0, 3);
+  const sufixo = chaves.length > 0 ? `: ${chaves.join(', ')}` : '';
+  return { tipo: 'text', conteudo: `[Mensagem não suportada nesta versão${sufixo}]` };
 }
 
 function extensaoPorMimetype(mime: string | undefined): string {
