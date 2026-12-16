@@ -7,6 +7,7 @@ import { supabase } from '@/lib/customSupabaseClient';
 // Quando o mês está pago, nada aparece.
 const DIA_INICIO = 16;
 const DIA_VENCIMENTO = 20;
+const MESES_ISENTOS = ['2026-12']; // dezembro/2026: mensalidade isenta, sem aviso na tela
 
 const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -27,7 +28,9 @@ const lerRetornoInfinitePay = () => {
 export default function MensalidadeAlerta() {
   const hoje = new Date();
   const dia = hoje.getDate();
-  const naJanela = dia >= DIA_INICIO && dia <= DIA_VENCIMENTO;
+  // Meses sem cobrança (isenção excepcional): "ano-mês" com mês de 1 a 12. Nesses meses nada aparece.
+  const mesIsento = MESES_ISENTOS.includes(`${hoje.getFullYear()}-${hoje.getMonth() + 1}`);
+  const naJanela = !mesIsento && dia >= DIA_INICIO && dia <= DIA_VENCIMENTO;
   const diasRestantes = DIA_VENCIMENTO - dia;
   const chaveModal = `mensalidade_modal_${hoje.getFullYear()}_${hoje.getMonth()}`;
 
