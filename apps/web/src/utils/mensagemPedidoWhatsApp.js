@@ -1,20 +1,29 @@
-// Mensagem de WhatsApp do pedido do Cardápio Digital com todos os detalhes
-// (itens, sabores dos combos, taxa, endereço e valor a pagar). Usada no aviso
-// de "confirmado" dos pedidos agendados.
+// Mensagem de WhatsApp do pedido agendado do Cardápio Digital, com todos os detalhes
+// (data, itens, sabores dos combos, taxa, endereço, desconto e valor a pagar).
+// O mesmo formato é usado na mensagem de "recebido" (função enviar-confirmacao-pedido).
 import { agruparItensPedido } from './cupomPedidoCardapio';
 
 const formatPreco = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const FUSO = 'America/Sao_Paulo';
 
-const capitalizar = (s) => s.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join('-');
-
-// "Sexta-Feira 18/12/2026 às 13:00h"
+// "17/12/2026 às 13:00hrs"
 export const formatarDataAgendamento = (iso) => {
   const d = new Date(iso);
-  const dia = capitalizar(d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: FUSO }));
   const data = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: FUSO });
   const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: FUSO });
-  return `${dia} ${data} às ${hora}h`;
+  return `${data} às ${hora}hrs`;
+};
+
+// O endereço do cardápio vem do Google com o número no fim
+// ("Rua X - Bairro, Cidade - SP, Brasil, 474"). Põe o número depois da rua:
+// "Rua X, 474 - Bairro, Cidade - SP, Brasil".
+export const ajustarEnderecoMensagem = (endereco) => {
+  const e = String(endereco || '').trim();
+  const m = e.match(/^(.+),\s*(\d{1,5}[A-Za-z]?|s\/?n)$/i);
+  if (!m) return e;
+  const [, resto, numero] = m;
+  const i = resto.indexOf(' - ');
+  return i > 0 ? `${resto.slice(0, i)}, ${numero}${resto.slice(i)}` : `${resto}, ${numero}`;
 };
 
 export const montarBlocoItens = (pedido) => {
@@ -24,34 +33,34 @@ export const montarBlocoItens = (pedido) => {
       return `➡ *${linha.item.quantidade}x ${nome(linha.item)} = ${formatPreco(linha.item.subtotal)}*`;
     }
     const total = Number(linha.header.subtotal || 0) + linha.sabores.reduce((s, x) => s + Number(x.subtotal || 0), 0);
-    const sabores = linha.sabores.map((s) => `${s.quantidade}x ${nome(s)}`).join('\n');
+    const sabores = linha.sabores.map((s) => `${s.quantidade} - ${nome(s)}`).join('\n');
     return `➡ *${linha.header.quantidade}x ${nome(linha.header)} = ${formatPreco(total)}*${sabores ? `\n${sabores}` : ''}`;
   }).join('\n\n');
 };
 
-// `abertura`: texto inicial (a mensagem personalizada da loja, se houver).
+// `abertura`: primeira linha (a mensagem personalizada da loja, se houver).
 export const montarMensagemPedidoAgendado = (pedido, abertura) => {
-  const cabecalho = abertura
-    || `Pedido *nº ${pedido.numero_pedido}* agendado para *${formatarDataAgendamento(pedido.data_agendamento)}* 🕙`;
+  const cabecalho = abertura || `*Pedido #${pedido.numero_pedido} confirmado!* ✅`;
+  const entrega = pedido.tipo_entrega === 'entrega';
   const taxa = Number(pedido.taxa_entrega || 0);
   const desconto = Number(pedido.desconto_aplicado || 0);
 
-  const partes = [cabecalho, `*Itens:*\n${montarBlocoItens(pedido)}`];
+  const partes = [cabecalho];
+  partes.push(`*${entrega ? 'Entrega' : 'Retirada'}: ${formatarDataAgendamento(pedido.data_agendamento)}*`);
+  partes.push(`*Itens:*\n${montarBlocoItens(pedido)}`);
 
-  const entrega = pedido.tipo_entrega === 'entrega';
-  const linhasEntrega = entrega
-    ? [`🛵 *Delivery* ${taxa > 0 ? `(taxa de: *${formatPreco(taxa)}*)` : '(taxa grátis)'}`, pedido.endereco_entrega ? `🏠 ${pedido.endereco_entrega}` : null]
-    : ['🏪 *Retirada na loja*'];
-  partes.push(linhasEntrega.filter(Boolean).join('\n'));
+  const endereco = ajustarEnderecoMensagem(pedido.endereco_entrega);
+  partes.push(entrega
+    ? [`🛵 *Delivery* ${taxa > 0 ? `(taxa de: *${formatPreco(taxa)}*)` : '(taxa grátis)'}`, endereco ? `🏠 ${endereco}` : null].filter(Boolean).join('\n')
+    : '🏪 *Retirada na loja*');
 
-  const fim = [];
-  if (desconto > 0) fim.push(`🏷 Desconto: -${formatPreco(desconto)}`);
+  if (desconto > 0) partes.push(`*Desconto: -${formatPreco(desconto)}*`);
   const pagoOnline = pedido.forma_pagamento_online && pedido.status_pagamento === 'pago';
-  fim.push(pagoOnline ? `✅ *Pago online = ${formatPreco(pedido.total)}*` : `*Valor a Pagar = ${formatPreco(pedido.total)}*`);
+  const pagar = [pagoOnline ? `✅ *Pago online = ${formatPreco(pedido.total)}*` : `*Valor a Pagar = ${formatPreco(pedido.total)}*`];
   if (!pagoOnline && pedido.pagamento_entrega_tipo === 'dinheiro' && Number(pedido.troco_para) > 0) {
-    fim.push(`💵 Troco para ${formatPreco(pedido.troco_para)}`);
+    pagar.push(`💵 Troco para ${formatPreco(pedido.troco_para)}`);
   }
-  partes.push(fim.join('\n'));
+  partes.push(pagar.join('\n'));
 
   return partes.join('\n\n');
 };
