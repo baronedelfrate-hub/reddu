@@ -18,6 +18,58 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+
+const FUSO = 'America/Sao_Paulo';
+const brl = (v: unknown) => Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const capitalizar = (t: string) => t.split('-').map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join('-');
+
+// "Sexta-Feira 18/12/2026 às 13:00h"
+function dataAgendamentoExtenso(iso: string) {
+  const d = new Date(iso);
+  const dia = capitalizar(d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: FUSO }));
+  const data = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: FUSO });
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: FUSO });
+  return `${dia} ${data} às ${hora}h`;
+}
+
+// Mesmo resumo usado na tela de pedidos ao confirmar (apps/web/src/utils/mensagemPedidoWhatsApp.js).
+function blocoItens(itens: any[]) {
+  const nome = (i: any) => String(i.nome_item ?? '').toUpperCase();
+  const grupos: Record<string, { header: any; sabores: any[] }> = {};
+  const linhas: string[] = [];
+  for (const item of itens) {
+    if (item.combo_grupo_id) {
+      const g = (grupos[item.combo_grupo_id] ??= { header: null, sabores: [] });
+      if (item.produto_id === null) g.header = item; else g.sabores.push(item);
+    } else {
+      linhas.push(`➡ *${item.quantidade}x ${nome(item)} = ${brl(item.subtotal)}*`);
+    }
+  }
+  for (const g of Object.values(grupos)) {
+    if (!g.header) continue;
+    const total = Number(g.header.subtotal ?? 0) + g.sabores.reduce((a, x) => a + Number(x.subtotal ?? 0), 0);
+    const sabores = g.sabores.map((x) => `${x.quantidade}x ${nome(x)}`).join('\n');
+    linhas.push(`➡ *${g.header.quantidade}x ${nome(g.header)} = ${brl(total)}*${sabores ? `\n${sabores}` : ''}`);
+  }
+  return linhas.join('\n\n');
+}
+
+function detalhesPedido(pedido: any, itens: any[]) {
+  const taxa = Number(pedido.taxa_entrega ?? 0);
+  const desconto = Number(pedido.desconto_aplicado ?? 0);
+  const partes: string[] = [`*Itens:*\n${blocoItens(itens)}`];
+  partes.push(pedido.tipo_entrega === 'entrega'
+    ? [`🛵 *Delivery* ${taxa > 0 ? `(taxa de: *${brl(taxa)}*)` : '(taxa grátis)'}`, pedido.endereco_entrega ? `🏠 ${pedido.endereco_entrega}` : null].filter(Boolean).join('\n')
+    : '🏪 *Retirada na loja*');
+  const fim: string[] = [];
+  if (desconto > 0) fim.push(`🏷 Desconto: -${brl(desconto)}`);
+  const pagoOnline = pedido.forma_pagamento_online && pedido.status_pagamento === 'pago';
+  fim.push(pagoOnline ? `✅ *Pago online = ${brl(pedido.total)}*` : `*Valor a Pagar = ${brl(pedido.total)}*`);
+  if (!pagoOnline && pedido.pagamento_entrega_tipo === 'dinheiro' && Number(pedido.troco_para) > 0) fim.push(`💵 Troco para ${brl(pedido.troco_para)}`);
+  partes.push(fim.join('\n'));
+  return partes.join('\n\n');
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -36,7 +88,7 @@ Deno.serve(async (req) => {
 
     const { data: pedido } = await serviceClient
       .from('pedidos_cardapio')
-      .select('id, empresa_id, numero_pedido, cliente_nome, cliente_telefone, total, tipo_entrega, data_agendamento, confirmacao_whatsapp_enviada')
+      .select('id, empresa_id, numero_pedido, cliente_nome, cliente_telefone, total, tipo_entrega, data_agendamento, confirmacao_whatsapp_enviada, endereco_entrega, taxa_entrega, desconto_aplicado, forma_pagamento_online, status_pagamento, pagamento_entrega_tipo, troco_para')
       .eq('id', pedido_id)
       .maybeSingle();
 
@@ -75,8 +127,23 @@ Deno.serve(async (req) => {
       .replaceAll('{numero}', pedido.numero_pedido)
       .replaceAll('{total}', totalFormatado);
     if (pedido.data_agendamento) {
-      const dataFormatada = new Date(pedido.data_agendamento).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-      texto += `\nAgendado para: ${dataFormatada}`;
+      // Pedido agendado: manda o resumo completo (itens, taxa, endereço e total).
+      const { data: itens } = await serviceClient
+        .from('pedidos_cardapio_itens')
+        .select('combo_grupo_id, produto_id, nome_item, quantidade, subtotal')
+        .eq('pedido_id', pedido.id)
+        .order('created_at', { ascending: true });
+      if (itens?.length) {
+        const personalizada = empresa.cardapio_config?.whatsapp_msg_recebido?.trim();
+        const abertura = personalizada
+          ? texto
+          : `Recebemos seu pedido *nº ${pedido.numero_pedido}* agendado para *${dataAgendamentoExtenso(pedido.data_agendamento)}* 🕙`;
+        texto = `${abertura}\n\n${detalhesPedido(pedido, itens)}`
+          + (personalizada ? '' : '\n\nJá estamos analisando, aguarde a confirmação. 🎉');
+      } else {
+        const dataFormatada = new Date(pedido.data_agendamento).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        texto += `\nAgendado para: ${dataFormatada}`;
+      }
     }
 
     // O cardápio guarda só DDD + número (10 ou 11 dígitos): completa o DDI 55,
