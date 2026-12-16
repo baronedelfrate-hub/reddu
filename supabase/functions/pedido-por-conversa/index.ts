@@ -180,7 +180,7 @@ async function enviarEResgistrar(service: Cliente, cfg: { base_url: string; inst
   await service.from('whatsapp_conversas').update({ ultima_mensagem_preview: texto.slice(0, 120), ultima_mensagem_at: agora }).eq('id', conversa.id);
   await service.from('whatsapp_mensagens').insert({
     empresa_id: empresaId, conversa_id: conversa.id, evolution_message_id: evo?.key?.id ?? null,
-    from_me: true, tipo: 'text', conteudo: texto, status: 'enviado', timestamp_mensagem: agora,
+    from_me: true, origem: 'robo', tipo: 'text', conteudo: texto, status: 'enviado', timestamp_mensagem: agora,
   });
   // Uma mensagem enviada enquanto o atendimento está solicitado pode ser lida pelo banco como "humano assumiu".
   // A resposta é do robô, então o atendimento continua aguardando a equipe (o alarme da loja segue ligado).
