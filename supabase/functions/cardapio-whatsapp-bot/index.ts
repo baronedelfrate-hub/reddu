@@ -58,6 +58,7 @@ async function registrarSaida(serviceClient: any, empresaId: string, jid: string
       conversa_id: conversa.id,
       evolution_message_id: evoData?.key?.id ?? null,
       from_me: true,
+      origem: 'robo',
       tipo: 'text',
       conteudo: texto,
       status: 'enviado',

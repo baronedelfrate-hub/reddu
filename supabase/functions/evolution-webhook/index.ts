@@ -365,6 +365,8 @@ Deno.serve(async (req) => {
         conversa_id: conversa.id,
         evolution_message_id: evolutionMessageId || null,
         from_me: fromMe,
+        // Mensagem enviada que chega só pelo webhook (não gravada antes pelo sistema) foi digitada no celular.
+        origem: fromMe ? 'celular' : 'cliente',
         tipo,
         conteudo,
         media_url: mediaUrl,
@@ -404,6 +406,7 @@ Deno.serve(async (req) => {
               conversa_id: conversa.id,
               evolution_message_id: evoData?.key?.id ?? null,
               from_me: true,
+              origem: 'robo',
               tipo: 'text',
               conteudo: config.resposta_automatica_mensagem,
               status: 'enviado',

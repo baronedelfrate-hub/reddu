@@ -219,6 +219,7 @@ Deno.serve(async (req) => {
               conversa_id: conversaId,
               evolution_message_id: evoData?.key?.id ?? null,
               from_me: true,
+              origem: 'campanha',
               tipo: 'text',
               conteudo: texto,
               status: 'enviado',
