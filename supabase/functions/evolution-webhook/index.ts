@@ -278,6 +278,14 @@ Deno.serve(async (req) => {
         ? new Date(messageTimestamp * 1000).toISOString()
         : new Date().toISOString();
 
+      // Mensagem antiga (a Evolution às vezes entrega um lote represado de uma vez):
+      // é gravada normalmente, mas nenhuma resposta automática/robô deve disparar.
+      const IDADE_MAXIMA_RESPOSTA_SEG = 10 * 60;
+      const idadeSegundos = messageTimestamp
+        ? Math.floor(Date.now() / 1000) - Number(messageTimestamp)
+        : 0;
+      const mensagemAntiga = idadeSegundos > IDADE_MAXIMA_RESPOSTA_SEG;
+
       // Verifica se já existe cliente cadastrado com esse telefone
       const telefoneDigits = remoteJid.split('@')[0];
       const { data: clienteExistente } = await serviceClient
@@ -373,6 +381,7 @@ Deno.serve(async (req) => {
       if (
         ehConversaNova &&
         !fromMe &&
+        !mensagemAntiga &&
         config.resposta_automatica_ativa &&
         config.resposta_automatica_mensagem?.trim() &&
         config.base_url &&
@@ -418,7 +427,7 @@ Deno.serve(async (req) => {
 
       // Bot do Cardápio Digital: roda numa function separada e isolada -
       // se ela falhar, não afeta o registro normal da conversa acima.
-      if (!fromMe) {
+      if (!fromMe && !mensagemAntiga) {
         try {
           await fetch(`${supabaseUrl}/functions/v1/cardapio-whatsapp-bot`, {
             method: 'POST',
