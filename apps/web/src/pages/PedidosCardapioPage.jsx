@@ -16,6 +16,7 @@ import {
 import RegistrarPagamentoModal from '@/components/pedidos-cardapio/RegistrarPagamentoModal';
 import { useNFCeEmission } from '@/hooks/useNFCeEmission';
 import { textoOrigemItem } from '@/utils/cupomPedidoCardapio';
+import { montarMensagemPedidoAgendado } from '@/utils/mensagemPedidoWhatsApp';
 
 const COLUNAS = [
   { status: 'PENDENTE', label: 'Pendente', color: 'border-amber-300 bg-amber-50', dot: 'bg-amber-400' },
@@ -461,7 +462,12 @@ export default function PedidosCardapioPage() {
     .replaceAll('{total}', Number(pedido.total).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 
   const STATUS_MENSAGEM_CLIENTE = {
-    CONFIRMADO: (p) => aplicarTokens(mensagensConfig.whatsapp_msg_confirmado?.trim() || 'Seu pedido #{numero} foi confirmado! ✅', p),
+    CONFIRMADO: (p) => {
+      const personalizada = mensagensConfig.whatsapp_msg_confirmado?.trim();
+      // Pedido agendado: manda o resumo completo (itens, taxa, endereço e total).
+      if (p.data_agendamento) return montarMensagemPedidoAgendado(p, personalizada ? aplicarTokens(personalizada, p) : null);
+      return aplicarTokens(personalizada || 'Seu pedido #{numero} foi confirmado! ✅', p);
+    },
     EM_PREPARO: (p) => aplicarTokens(mensagensConfig.whatsapp_msg_em_preparo?.trim() || 'Seu pedido #{numero} está sendo preparado agora! 👨‍🍳', p),
     PRONTO: (p) => {
       const padrao = `Seu pedido #{numero} está pronto${p.tipo_entrega === 'entrega' ? ' e vai sair para entrega' : ' para retirada'}! 🎉`;
@@ -535,7 +541,7 @@ export default function PedidosCardapioPage() {
         toast({ title: `Pedido #${pedido.numero_pedido} confirmado`, description: 'Estoque baixado: local e lote definidos.' });
       }
       setPedidos((prev) => prev.map((p) => (p.id === pedido.id ? pedidoAtual : p)));
-      notificarClienteWhatsApp(pedido, novoStatus);
+      notificarClienteWhatsApp(pedidoAtual, novoStatus);
       if (novoStatus === 'CONFIRMADO' && impressaoAutomatica) {
         imprimirPedido(pedidoAtual);
       }
