@@ -1,3 +1,8 @@
+// Imagem do pedido (agendados): a mensagem sai como um cartão com a identidade da loja
+// (logo, itens, entrega e total) e uma legenda curta. Se a imagem falhar, cai no texto.
+//   - recebido: disparado pela tela pública do cardápio (uma vez por pedido).
+//   - confirmado: chamado pela equipe logada (tipo: 'confirmado'), só para pedidos da própria empresa.
+//
 // Confirmação de "pedido recebido" via WhatsApp, disparada pela tela pública
 // do cardápio (sem login - por isso NÃO pode usar a function evolution-api,
 // que exige sessão de funcionário). Protegida contra abuso: só manda
@@ -5,6 +10,7 @@
 // (trava por pedido_id, não aceita telefone/texto arbitrário do chamador).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { gerarImagemPedido } from './imagem.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -92,16 +98,35 @@ function detalhesPedido(pedido: any, itens: any[]) {
   return partes.join('\n\n');
 }
 
+// Baixa o logo da loja e entrega como data URI para entrar na imagem (null se não houver ou falhar).
+async function logoComoDataUri(url: unknown): Promise<string | null> {
+  if (typeof url !== 'string' || !url.startsWith('https://')) return null;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const tipo = (r.headers.get('content-type') ?? '').split(';')[0];
+    if (!['image/jpeg', 'image/png'].includes(tipo)) return null;
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (bytes.length > 1_500_000) return null;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:${tipo};base64,${btoa(bin)}`;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   try {
-    const { pedido_id } = await req.json();
+    const { pedido_id, tipo } = await req.json();
     if (!pedido_id) {
       return jsonResponse({ ok: true, skipped: 'sem pedido_id' });
     }
+    const confirmado = tipo === 'confirmado';
 
     const serviceClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -117,17 +142,29 @@ Deno.serve(async (req) => {
     if (!pedido) {
       return jsonResponse({ ok: true, skipped: 'pedido não encontrado' });
     }
-    if (pedido.confirmacao_whatsapp_enviada) {
+    if (confirmado) {
+      // Só a equipe da própria empresa pode pedir o envio da confirmação.
+      const authHeader = req.headers.get('Authorization') ?? '';
+      const userClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+        global: { headers: { Authorization: authHeader } },
+      });
+      const { data: userData } = await userClient.auth.getUser();
+      if (!userData?.user) return jsonResponse({ ok: false, error: 'Não autenticado.' }, 401);
+      const { data: usuarioRow } = await userClient.from('usuarios').select('empresa_id').eq('id', userData.user.id).maybeSingle();
+      if (!usuarioRow?.empresa_id || usuarioRow.empresa_id !== pedido.empresa_id) {
+        return jsonResponse({ ok: false, error: 'Pedido de outra empresa.' }, 403);
+      }
+    } else if (pedido.confirmacao_whatsapp_enviada) {
       return jsonResponse({ ok: true, skipped: 'já notificado antes' });
     }
 
     const { data: empresa } = await serviceClient
       .from('empresas')
-      .select('nome, cardapio_config')
+      .select('nome, logo_url, cardapio_config')
       .eq('id', pedido.empresa_id)
       .maybeSingle();
 
-    if (!empresa?.cardapio_config?.whatsapp_notificacoes_pedido_ativo) {
+    if (!confirmado && !empresa?.cardapio_config?.whatsapp_notificacoes_pedido_ativo) {
       return jsonResponse({ ok: true, skipped: 'notificação desativada pra essa loja' });
     }
 
@@ -142,27 +179,9 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: true, skipped: 'whatsapp não configurado' });
     }
 
-    const totalFormatado = Number(pedido.total).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    const templateRecebido = empresa.cardapio_config?.whatsapp_msg_recebido?.trim()
-      || 'Recebemos seu pedido #{numero}! 🎉\nTotal: {total}\n\nJá estamos analisando, aguarde a confirmação.';
-    let texto = templateRecebido
-      .replaceAll('{numero}', pedido.numero_pedido)
-      .replaceAll('{total}', totalFormatado);
-    if (pedido.data_agendamento) {
-      // Pedido agendado: manda o resumo completo (itens, taxa, endereço e total).
-      const { data: itens } = await serviceClient
-        .from('pedidos_cardapio_itens')
-        .select('combo_grupo_id, produto_id, nome_item, quantidade, subtotal')
-        .eq('pedido_id', pedido.id)
-        .order('created_at', { ascending: true });
-      if (itens?.length) {
-        // Formato combinado com o cliente: abertura fixa em negrito + resumo completo.
-        texto = `*Obaa! Recebemos o seu pedido #${pedido.numero_pedido}!*\n\n${detalhesPedido(pedido, itens)}`;
-      } else {
-        const dataFormatada = new Date(pedido.data_agendamento).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-        texto += `\nAgendado para: ${dataFormatada}`;
-      }
-    }
+    const totalFormatado = brl(pedido.total);
+    const cfg = empresa?.cardapio_config ?? {};
+    const aplicar = (t: string) => t.replaceAll('{numero}', pedido.numero_pedido).replaceAll('{total}', totalFormatado);
 
     // O cardápio guarda só DDD + número (10 ou 11 dígitos): completa o DDI 55,
     // senão a Evolution responde "exists: false" e a mensagem nunca sai.
@@ -171,26 +190,100 @@ Deno.serve(async (req) => {
     if (numeroLimpo.length === 10 || numeroLimpo.length === 11) numeroLimpo = '55' + numeroLimpo;
     const cleanBaseUrl = String(config.base_url).replace(/\/+$/, '');
 
-    const evoResp = await fetch(`${cleanBaseUrl}/message/sendText/${encodeURIComponent(config.instance_name)}`, {
-      method: 'POST',
-      headers: { apikey: evolutionApiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ number: numeroLimpo, text: texto }),
-    });
-    const evoData = await evoResp.json().catch(() => ({}));
+    // Pedido agendado: itens para o resumo (imagem ou texto).
+    let itens: any[] | null = null;
+    if (pedido.data_agendamento) {
+      const r = await serviceClient
+        .from('pedidos_cardapio_itens')
+        .select('combo_grupo_id, produto_id, nome_item, quantidade, subtotal')
+        .eq('pedido_id', pedido.id)
+        .order('created_at', { ascending: true });
+      itens = r.data;
+    }
 
-    if (!evoResp.ok) {
+    // Imagem do pedido: desenha, guarda no bucket da empresa (aparece no histórico) e devolve a URL.
+    let mediaUrl: string | null = null;
+    if (itens?.length) {
+      try {
+        const png = await gerarImagemPedido({
+          tipo: confirmado ? 'confirmado' : 'recebido',
+          empresaNome: empresa?.nome ?? '',
+          logoDataUri: await logoComoDataUri(empresa?.logo_url),
+          pedido,
+          itens,
+        });
+        const caminho = `${pedido.empresa_id}/pedidos/pedido-${pedido.numero_pedido}-${confirmado ? 'confirmado' : 'recebido'}-${Date.now()}.png`;
+        const { error: upErro } = await serviceClient.storage.from('whatsapp-media').upload(caminho, png, { contentType: 'image/png' });
+        if (upErro) throw upErro;
+        mediaUrl = serviceClient.storage.from('whatsapp-media').getPublicUrl(caminho).data.publicUrl;
+      } catch (e) {
+        console.error('[enviar-confirmacao-pedido] imagem indisponível, usando texto:', e);
+      }
+    }
+
+    // Confirmação: sem imagem, quem chamou (tela de pedidos) segue com a mensagem de texto de sempre.
+    if (confirmado && !mediaUrl) {
+      return jsonResponse({ ok: true, skipped: 'sem imagem' });
+    }
+
+    // Legenda curta da imagem (usa o texto da loja quando cadastrado) ou, sem imagem, a mensagem de texto.
+    const legenda = confirmado
+      ? aplicar(cfg.whatsapp_msg_confirmado?.trim() || 'TUDO CERTO! O seu pedido #{numero} foi confirmado. Obrigado pela preferência!')
+      : aplicar(cfg.whatsapp_msg_recebido?.trim() || 'Obaa! Recebemos o seu pedido #{numero}! Em breve enviamos a confirmação por aqui.');
+
+    let texto = legenda;
+    if (!mediaUrl) {
+      texto = aplicar(cfg.whatsapp_msg_recebido?.trim()
+        || 'Recebemos seu pedido #{numero}! 🎉\nTotal: {total}\n\nJá estamos analisando, aguarde a confirmação.');
+      if (itens?.length) {
+        // Formato combinado com o cliente: abertura fixa em negrito + resumo completo.
+        texto = `*Obaa! Recebemos o seu pedido #${pedido.numero_pedido}!*\n\n${detalhesPedido(pedido, itens)}`;
+      } else if (pedido.data_agendamento) {
+        const dataFormatada = new Date(pedido.data_agendamento).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        texto += `\nAgendado para: ${dataFormatada}`;
+      }
+    }
+
+    const enviar = (rota: string, corpo: Record<string, unknown>) =>
+      fetch(`${cleanBaseUrl}/message/${rota}/${encodeURIComponent(config.instance_name)}`, {
+        method: 'POST',
+        headers: { apikey: evolutionApiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ number: numeroLimpo, ...corpo }),
+      });
+
+    let enviouImagem = false;
+    let evoResp: Response | null = null;
+    if (mediaUrl) {
+      evoResp = await enviar('sendMedia', {
+        mediatype: 'image', mimetype: 'image/png', media: mediaUrl, fileName: `pedido-${pedido.numero_pedido}.png`, caption: legenda,
+      });
+      enviouImagem = evoResp.ok;
+      if (!evoResp.ok) console.error('[enviar-confirmacao-pedido] falha ao enviar imagem:', await evoResp.clone().json().catch(() => ({})));
+    }
+    if (!enviouImagem) {
+      // Recebido cai no texto. Confirmação deixa o texto para a tela de pedidos.
+      if (confirmado) return jsonResponse({ ok: true, skipped: 'falha ao enviar imagem' });
+      texto = mediaUrl ? aplicar(cfg.whatsapp_msg_recebido?.trim() || 'Recebemos seu pedido #{numero}!') + (itens?.length ? `\n\n${detalhesPedido(pedido, itens)}` : '') : texto;
+      evoResp = await enviar('sendText', { text: texto });
+    }
+    const evoData = await evoResp!.json().catch(() => ({}));
+
+    if (!evoResp!.ok) {
       console.error('[enviar-confirmacao-pedido] falha ao enviar:', evoData);
       return jsonResponse({ ok: false, error: 'falha ao enviar mensagem' });
     }
 
-    await serviceClient.from('pedidos_cardapio').update({ confirmacao_whatsapp_enviada: true }).eq('id', pedido.id);
+    if (!confirmado) {
+      await serviceClient.from('pedidos_cardapio').update({ confirmacao_whatsapp_enviada: true }).eq('id', pedido.id);
+    }
 
     // Registra no histórico do WhatsApp normal, pra equipe ver junto com o resto
+    const conteudo = enviouImagem ? legenda : texto;
     const jid = `${numeroLimpo}@s.whatsapp.net`;
     const { data: conversa } = await serviceClient
       .from('whatsapp_conversas')
       .upsert(
-        { empresa_id: pedido.empresa_id, telefone_jid: jid, ultima_mensagem_preview: texto.slice(0, 120), ultima_mensagem_at: new Date().toISOString() },
+        { empresa_id: pedido.empresa_id, telefone_jid: jid, ultima_mensagem_preview: conteudo.slice(0, 120), ultima_mensagem_at: new Date().toISOString() },
         { onConflict: 'empresa_id,telefone_jid' }
       )
       .select('id')
@@ -203,14 +296,15 @@ Deno.serve(async (req) => {
         evolution_message_id: evoData?.key?.id ?? null,
         from_me: true,
         origem: 'sistema',
-        tipo: 'text',
-        conteudo: texto,
+        tipo: enviouImagem ? 'image' : 'text',
+        conteudo,
+        ...(enviouImagem ? { media_url: mediaUrl, media_mime_type: 'image/png', media_filename: `pedido-${pedido.numero_pedido}.png` } : {}),
         status: 'enviado',
         timestamp_mensagem: new Date().toISOString(),
       });
     }
 
-    return jsonResponse({ ok: true });
+    return jsonResponse({ ok: true, enviado: enviouImagem ? 'imagem' : 'texto' });
   } catch (error) {
     console.error('[enviar-confirmacao-pedido] erro:', error);
     return jsonResponse({ ok: false, error: error.message || 'Erro inesperado.' }, 500);
