@@ -498,7 +498,8 @@ export default function PedidosCardapioPage() {
         const { data: resp } = await supabase.functions.invoke('enviar-confirmacao-pedido', {
           body: { pedido_id: pedido.id, tipo: 'confirmado' },
         });
-        if (resp?.enviado === 'imagem') return;
+        // 'confirmado na criação': pedido do balcão já foi confirmado ao ser criado, não repete.
+        if (resp?.enviado === 'imagem' || resp?.skipped === 'confirmado na criação') return;
       }
       await supabase.functions.invoke('evolution-api', {
         body: {
