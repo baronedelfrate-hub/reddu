@@ -135,7 +135,7 @@ Deno.serve(async (req) => {
 
     const { data: pedido } = await serviceClient
       .from('pedidos_cardapio')
-      .select('id, empresa_id, numero_pedido, cliente_nome, cliente_telefone, total, tipo_entrega, data_agendamento, confirmacao_whatsapp_enviada, endereco_entrega, taxa_entrega, desconto_aplicado, forma_pagamento_online, status_pagamento, pagamento_entrega_tipo, troco_para')
+      .select('id, empresa_id, origem, numero_pedido, cliente_nome, cliente_telefone, total, tipo_entrega, data_agendamento, confirmacao_whatsapp_enviada, endereco_entrega, taxa_entrega, desconto_aplicado, forma_pagamento_online, status_pagamento, pagamento_entrega_tipo, troco_para')
       .eq('id', pedido_id)
       .maybeSingle();
 
@@ -154,9 +154,18 @@ Deno.serve(async (req) => {
       if (!usuarioRow?.empresa_id || usuarioRow.empresa_id !== pedido.empresa_id) {
         return jsonResponse({ ok: false, error: 'Pedido de outra empresa.' }, 403);
       }
+      // Pedido agendado feito pela equipe no balcão já saiu como "confirmado" na criação: não repete.
+      if (pedido.origem === 'balcao' && pedido.data_agendamento && pedido.confirmacao_whatsapp_enviada) {
+        return jsonResponse({ ok: true, skipped: 'confirmado na criação' });
+      }
     } else if (pedido.confirmacao_whatsapp_enviada) {
       return jsonResponse({ ok: true, skipped: 'já notificado antes' });
     }
+    // Pedido agendado feito pela equipe (balcão/PDV) já nasce aceito pela loja: a mensagem da
+    // criação vai direto como "confirmado" (sem "aguarde a confirmação"). Pedido do cliente
+    // (cardápio/IA) segue em duas etapas: recebido e, depois, confirmado.
+    const confirmadoNaCriacao = !confirmado && pedido.origem === 'balcao' && !!pedido.data_agendamento;
+    const modoConfirmado = confirmado || confirmadoNaCriacao;
 
     const { data: empresa } = await serviceClient
       .from('empresas')
@@ -206,13 +215,13 @@ Deno.serve(async (req) => {
     if (itens?.length) {
       try {
         const png = await gerarImagemPedido({
-          tipo: confirmado ? 'confirmado' : 'recebido',
+          tipo: modoConfirmado ? 'confirmado' : 'recebido',
           empresaNome: empresa?.nome ?? '',
           logoDataUri: await logoComoDataUri(empresa?.logo_url),
           pedido,
           itens,
         });
-        const caminho = `${pedido.empresa_id}/pedidos/pedido-${pedido.numero_pedido}-${confirmado ? 'confirmado' : 'recebido'}-${Date.now()}.png`;
+        const caminho = `${pedido.empresa_id}/pedidos/pedido-${pedido.numero_pedido}-${modoConfirmado ? 'confirmado' : 'recebido'}-${Date.now()}.png`;
         const { error: upErro } = await serviceClient.storage.from('whatsapp-media').upload(caminho, png, { contentType: 'image/png' });
         if (upErro) throw upErro;
         mediaUrl = serviceClient.storage.from('whatsapp-media').getPublicUrl(caminho).data.publicUrl;
@@ -227,7 +236,7 @@ Deno.serve(async (req) => {
     }
 
     // Legenda curta da imagem (usa o texto da loja quando cadastrado) ou, sem imagem, a mensagem de texto.
-    const legenda = confirmado
+    const legenda = modoConfirmado
       ? aplicar(cfg.whatsapp_msg_confirmado?.trim() || 'TUDO CERTO! O seu pedido #{numero} foi confirmado. Obrigado pela preferência!')
       : aplicar(cfg.whatsapp_msg_recebido?.trim() || 'Obaa! Recebemos o seu pedido #{numero}! Em breve enviamos a confirmação por aqui.');
 
@@ -237,7 +246,8 @@ Deno.serve(async (req) => {
         || 'Recebemos seu pedido #{numero}! 🎉\nTotal: {total}\n\nJá estamos analisando, aguarde a confirmação.');
       if (itens?.length) {
         // Formato combinado com o cliente: abertura fixa em negrito + resumo completo.
-        texto = `*Obaa! Recebemos o seu pedido #${pedido.numero_pedido}!*\n\n${detalhesPedido(pedido, itens)}`;
+        const abertura = confirmadoNaCriacao ? `*Pedido #${pedido.numero_pedido} confirmado!* ✅` : `*Obaa! Recebemos o seu pedido #${pedido.numero_pedido}!*`;
+        texto = `${abertura}\n\n${detalhesPedido(pedido, itens)}`;
       } else if (pedido.data_agendamento) {
         const dataFormatada = new Date(pedido.data_agendamento).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
         texto += `\nAgendado para: ${dataFormatada}`;
