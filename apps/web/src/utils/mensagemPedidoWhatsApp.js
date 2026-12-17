@@ -14,16 +14,24 @@ export const formatarDataAgendamento = (iso) => {
   return `${data} às ${hora}hrs`;
 };
 
-// O endereço do cardápio vem do Google com o número no fim
-// ("Rua X - Bairro, Cidade - SP, Brasil, 474"). Põe o número depois da rua:
-// "Rua X, 474 - Bairro, Cidade - SP, Brasil".
+// O endereço do cardápio vem do Google com o número (e o complemento) no fim, por exemplo
+// "Rua X - Bairro, Cidade - SP, Brasil, 820 - Apto 61". Na mensagem o número fica logo depois da rua:
+// "Rua X, 820 - Bairro, Cidade - SP, Brasil - Apto 61". Só muda o texto enviado; o endereço salvo não é alterado.
 export const ajustarEnderecoMensagem = (endereco) => {
   const e = String(endereco || '').trim();
-  const m = e.match(/^(.+),\s*(\d{1,5}[A-Za-z]?|s\/?n)$/i);
+  const m = e.match(/^(.*),\s*(\d{1,5}[A-Za-z]?|s\/?n)(?:\s+-\s+(.+))?$/i);
   if (!m) return e;
-  const [, resto, numero] = m;
-  const i = resto.indexOf(' - ');
-  return i > 0 ? `${resto.slice(0, i)}, ${numero}${resto.slice(i)}` : `${resto}, ${numero}`;
+  const [, bruto, numero, complemento] = m;
+  const esc = numero.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const principal = bruto.replace(new RegExp(`,\\s*${esc}$`, 'i'), ''); // número repetido no fim
+  let corpo;
+  if (new RegExp(`^[^,]+,\\s*${esc}(?!\\d)`, 'i').test(principal)) {
+    corpo = principal; // a rua já traz o número
+  } else {
+    const i = principal.search(/\s?-\s|,/);
+    corpo = i > 0 ? `${principal.slice(0, i)}, ${numero}${principal.slice(i)}` : `${principal}, ${numero}`;
+  }
+  return complemento ? `${corpo} - ${complemento}` : corpo;
 };
 
 export const montarBlocoItens = (pedido) => {
