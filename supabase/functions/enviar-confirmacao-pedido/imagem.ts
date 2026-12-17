@@ -3,7 +3,6 @@
 
 import satori from 'npm:satori@0.10.14';
 import { initWasm, Resvg } from 'npm:@resvg/resvg-wasm@2.6.2';
-import { corpo400, corpo600, titulo600, titulo700 } from './fontes.ts';
 
 const FUSO = 'America/Sao_Paulo';
 const LARGURA = 720;
@@ -18,7 +17,6 @@ const COR = {
   suave: '#7a6a65', linha: '#e6d9d2', ok: '#1f7a4a', destaque: '#fbeee9',
 };
 
-const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const brl = (v: unknown) => Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 let wasmPronto: Promise<void> | null = null;
@@ -39,12 +37,34 @@ function iniciarWasm() {
   return wasmPronto;
 }
 
-const fontes = [
-  { name: 'Barlow', data: b64(corpo400).buffer as ArrayBuffer, weight: 400 as const, style: 'normal' as const },
-  { name: 'Barlow', data: b64(corpo600).buffer as ArrayBuffer, weight: 600 as const, style: 'normal' as const },
-  { name: 'Barlow Condensed', data: b64(titulo600).buffer as ArrayBuffer, weight: 600 as const, style: 'normal' as const },
-  { name: 'Barlow Condensed', data: b64(titulo700).buffer as ArrayBuffer, weight: 700 as const, style: 'normal' as const },
+// Fontes Barlow / Barlow Condensed (SIL OFL), baixadas uma vez por instância da função (pacotes @fontsource).
+const FONTES_BASES = [
+  ...(Deno.env.get('FONTES_BASE_URL') ? [Deno.env.get('FONTES_BASE_URL') as string] : []), // só para teste local
+  'https://cdn.jsdelivr.net/npm',
+  'https://unpkg.com',
 ];
+const FONTES = [
+  { name: 'Barlow', pacote: '@fontsource/barlow@5.3.1', arquivo: 'barlow-latin-400-normal.woff', weight: 400 as const },
+  { name: 'Barlow', pacote: '@fontsource/barlow@5.3.1', arquivo: 'barlow-latin-600-normal.woff', weight: 600 as const },
+  { name: 'Barlow Condensed', pacote: '@fontsource/barlow-condensed@5.3.1', arquivo: 'barlow-condensed-latin-600-normal.woff', weight: 600 as const },
+  { name: 'Barlow Condensed', pacote: '@fontsource/barlow-condensed@5.3.1', arquivo: 'barlow-condensed-latin-700-normal.woff', weight: 700 as const },
+];
+
+let fontesProntas: Promise<{ name: string; data: ArrayBuffer; weight: 400 | 600 | 700; style: 'normal' }[]> | null = null;
+function carregarFontes() {
+  fontesProntas ??= Promise.all(FONTES.map(async (f) => {
+    let ultimoErro: unknown;
+    for (const base of FONTES_BASES) {
+      try {
+        const r = await fetch(`${base}/${f.pacote}/files/${f.arquivo}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return { name: f.name, data: await r.arrayBuffer(), weight: f.weight, style: 'normal' as const };
+      } catch (e) { ultimoErro = e; }
+    }
+    throw new Error(`não carregou a fonte ${f.arquivo}: ${ultimoErro}`);
+  })).catch((e) => { fontesProntas = null; throw e; });
+  return fontesProntas;
+}
 
 // deno-lint-ignore no-explicit-any
 const h = (type: string, style: Record<string, any>, children?: any, extra: Record<string, any> = {}) => ({
@@ -194,7 +214,7 @@ function montarCartao(d: DadosImagem) {
 }
 
 export async function gerarImagemPedido(dados: DadosImagem): Promise<Uint8Array> {
-  await iniciarWasm();
+  const [fontes] = await Promise.all([carregarFontes(), iniciarWasm()]);
   // Sem altura fixa: o satori calcula pela quantidade de itens.
   const svg = await satori(montarCartao(dados) as never, { width: LARGURA, fonts: fontes });
   const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: LARGURA } });
