@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/customSupabaseClient';
 import DashboardLayout from '@/components/DashboardLayout';
 import HistoricoRoboWhatsapp from '@/components/HistoricoRoboWhatsapp';
+import AprendizadoRobo from '@/components/AprendizadoRobo';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -630,6 +631,8 @@ export default function CardapioWhatsappPage() {
             </Button>
           </div>
         </div>
+
+        <AprendizadoRobo />
 
         <HistoricoRoboWhatsapp />
       </div>
