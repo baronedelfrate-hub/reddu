@@ -2,6 +2,8 @@
 // pedidos agendados e pela tela Pedidos Agendados. Mesmo layout do cupom da
 // tela de Pedidos do Cardápio (itens, taxa, desconto, pagamento, troco).
 
+import { supabase } from '@/lib/customSupabaseClient';
+
 const formatPreco = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const formatHora = (d) => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -78,6 +80,25 @@ const montarPagamentoHtml = (pedido) => {
   }
   return html + `<div class="info bold">* Cobrar do cliente *</div>`;
 };
+
+// O pagamento online (Pix/cartão) é confirmado pelo webhook enquanto a tela pode estar com o pedido
+// carregado antes disso. Antes de imprimir, busca o estado atual do pagamento para a comanda não sair
+// com "PAGAMENTO ONLINE PENDENTE" de um pedido que já foi pago (ou com a forma de pagamento antiga).
+// Se a consulta falhar, imprime com o que já tem.
+export async function atualizarPagamentoPedido(pedido) {
+  try {
+    if (!pedido?.id) return pedido;
+    const { data, error } = await supabase
+      .from('pedidos_cardapio')
+      .select('forma_pagamento_online, status_pagamento, pago_em, pagamento_entrega_tipo, troco_para')
+      .eq('id', pedido.id)
+      .maybeSingle();
+    if (error || !data) return pedido;
+    return { ...pedido, ...data };
+  } catch {
+    return pedido;
+  }
+}
 
 // Retorna true se abriu a janela de impressão, false se o navegador bloqueou o popup.
 export function imprimirCupomPedido(pedido, empresaNome) {
