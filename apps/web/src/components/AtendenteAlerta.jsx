@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
-import { Headset, MessageCircle } from 'lucide-react';
+import { Headset, MessageCircle, Check } from 'lucide-react';
 
 // Alarme GLOBAL de "cliente pediu atendente no WhatsApp" (montado no DashboardLayout).
 // SÓ NO COMPUTADOR: em celular/tablet não toca nem mostra nada.
@@ -12,6 +12,9 @@ import { Headset, MessageCircle } from 'lucide-react';
 //   - respondendo o cliente (pelo sistema ou pelo celular da loja) — o banco
 //     marca atendente_assumido_em sozinho, ou
 //   - encerrando a conversa.
+// "Ciente" silencia a sirene e recolhe o aviso (a pessoa pode estar no meio de outra tela), mas o
+// cliente continua na fila: fica um lembrete compacto com o botão de assumir. Se o cliente pedir
+// atendente de novo, o aviso completo volta.
 // Parâmetro: empresas.cardapio_config.whatsapp_alarme_atendente (padrão ligado).
 
 const ehComputador = () => {
@@ -44,6 +47,15 @@ const tocarSirene = () => {
   }
 };
 
+const LS_CIENTES = 'reddu:atendente-alerta-cientes';
+const chaveCiente = (c) => `${c.id}|${c.atendente_solicitado_em}`;
+const lerCientes = () => {
+  try { return new Set(JSON.parse(localStorage.getItem(LS_CIENTES) || '[]')); } catch { return new Set(); }
+};
+const salvarCientes = (set) => {
+  try { localStorage.setItem(LS_CIENTES, JSON.stringify([...set].slice(-100))); } catch { /* ignore */ }
+};
+
 const nomeDe = (c) => c.nome_exibicao || String(c.telefone_jid || '').split('@')[0];
 
 export default function AtendenteAlerta() {
@@ -52,6 +64,7 @@ export default function AtendenteAlerta() {
   const [pc] = useState(ehComputador);
   const [somAtivo, setSomAtivo] = useState(true);
   const [pendentes, setPendentes] = useState([]);
+  const [cientes, setCientes] = useState(lerCientes);
 
   useEffect(() => {
     if (!empresaId || !pc) return undefined;
@@ -86,7 +99,9 @@ export default function AtendenteAlerta() {
     return () => clearInterval(t);
   }, [empresaId, pc, buscar]);
 
-  const ativo = pc && somAtivo && pendentes.length > 0;
+  const novos = pendentes.filter((c) => !cientes.has(chaveCiente(c)));
+  const jaCientes = pendentes.filter((c) => cientes.has(chaveCiente(c)));
+  const ativo = pc && somAtivo && novos.length > 0;
 
   useEffect(() => {
     if (!ativo) return undefined;
@@ -97,7 +112,7 @@ export default function AtendenteAlerta() {
 
   // Título da aba piscando
   useEffect(() => {
-    if (!pc || pendentes.length === 0) return undefined;
+    if (!pc || novos.length === 0) return undefined;
     const original = document.title;
     let alt = false;
     const t = setInterval(() => {
@@ -105,7 +120,16 @@ export default function AtendenteAlerta() {
       document.title = alt ? '🔔 CLIENTE CHAMANDO!' : original;
     }, 1000);
     return () => { clearInterval(t); document.title = original; };
-  }, [pc, pendentes.length]);
+  }, [pc, novos.length]);
+
+  const marcarCiente = (c) => {
+    setCientes((prev) => {
+      const prox = new Set(prev);
+      prox.add(chaveCiente(c));
+      salvarCientes(prox);
+      return prox;
+    });
+  };
 
   const assumir = async (c) => {
     await supabase.from('whatsapp_conversas').update({ atendente_assumido_em: new Date().toISOString() }).eq('id', c.id);
@@ -117,7 +141,7 @@ export default function AtendenteAlerta() {
 
   return (
     <div className="fixed top-4 right-4 z-[110] w-[380px] max-w-[calc(100vw-2rem)] space-y-3" role="alert" aria-live="assertive">
-      {pendentes.slice(0, 3).map((c) => (
+      {novos.slice(0, 3).map((c) => (
         <div key={c.id} className="rounded-xl border-2 border-red-500 bg-white shadow-2xl p-4 animate-pulse">
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-lg bg-red-500 text-white"><Headset className="h-5 w-5" /></div>
@@ -127,14 +151,26 @@ export default function AtendenteAlerta() {
               {c.ultima_mensagem_preview && <p className="text-xs text-gray-500 mt-1 line-clamp-2">{c.ultima_mensagem_preview}</p>}
             </div>
           </div>
-          <Button size="sm" className="gap-1.5 font-bold mt-3 w-full bg-red-600 hover:bg-red-700 text-white" onClick={() => assumir(c)}>
-            <MessageCircle className="h-4 w-4" /> Assumir atendimento
-          </Button>
+          <div className="flex gap-2 mt-3">
+            <Button size="sm" className="gap-1.5 font-bold flex-1 bg-red-600 hover:bg-red-700 text-white" onClick={() => assumir(c)}>
+              <MessageCircle className="h-4 w-4" /> Assumir atendimento
+            </Button>
+            <Button size="sm" variant="outline" className="gap-1.5 font-bold" onClick={() => marcarCiente(c)}>
+              <Check className="h-4 w-4" /> Ciente
+            </Button>
+          </div>
         </div>
       ))}
-      {pendentes.length > 3 && (
-        <p className="text-xs text-center font-semibold text-white bg-gray-800/90 rounded-lg py-1">+ {pendentes.length - 3} cliente(s) aguardando</p>
+      {novos.length > 3 && (
+        <p className="text-xs text-center font-semibold text-white bg-gray-800/90 rounded-lg py-1">+ {novos.length - 3} cliente(s) aguardando</p>
       )}
+      {jaCientes.slice(0, 3).map((c) => (
+        <div key={c.id} className="flex items-center gap-2 rounded-lg border border-red-300 bg-white shadow-lg px-3 py-2">
+          <Headset className="h-4 w-4 text-red-600 shrink-0" />
+          <p className="text-xs text-gray-700 flex-1 min-w-0 truncate"><span className="font-bold">{nomeDe(c)}</span> aguardando atendente</p>
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-red-700 font-bold" onClick={() => assumir(c)}>Assumir</Button>
+        </div>
+      ))}
     </div>
   );
 }
