@@ -3,6 +3,7 @@ import { Helmet } from 'react-helmet';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/customSupabaseClient';
 import DashboardLayout from '@/components/DashboardLayout';
+import HistoricoRoboWhatsapp from '@/components/HistoricoRoboWhatsapp';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -629,6 +630,8 @@ export default function CardapioWhatsappPage() {
             </Button>
           </div>
         </div>
+
+        <HistoricoRoboWhatsapp />
       </div>
     </DashboardLayout>
   );
