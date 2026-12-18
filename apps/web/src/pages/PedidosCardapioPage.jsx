@@ -100,6 +100,7 @@ export default function PedidosCardapioPage() {
   // velha (loadData é memoizado e não é recriado a cada render).
   const statusPagamentoAnteriorRef = useRef({});
   const moverStatusRef = useRef(null);
+  const autoAvancadosRef = useRef(new Set()); // pedidos que o auto-avanço do Pix já tentou mover (não repete a cada 5 s)
 
   const tocarSom = () => {
     try {
@@ -174,12 +175,23 @@ export default function PedidosCardapioPage() {
       // PIX que acabou de cair: pedido ainda "Pendente" na fila mas o
       // pagamento virou "pago" desde o último loadData → avança sozinho pra
       // "Confirmado" (e imprime, se a impressão automática estiver ligada).
+      // Também pega o Pix que caiu enquanto a tela não estava olhando (aberta depois do pagamento, ou
+      // o painel estava em outra página): pedido de app, pago nas últimas 3 horas e ainda Pendente.
+      // Antes só avançava quem a tela via virar "pago" ao vivo, e o pedido #80 ficou 8 min parado.
       const statusAnterior = statusPagamentoAnteriorRef.current;
-      const pedidosRecemPagos = novaLista.filter((p) => (
-        p.status === 'PENDENTE' && p.status_pagamento === 'pago' && statusAnterior[p.id] && statusAnterior[p.id] !== 'pago'
-      ));
+      const limitePagoRecente = Date.now() - 3 * 60 * 60 * 1000;
+      const pedidosRecemPagos = novaLista.filter((p) => {
+        if (p.status !== 'PENDENTE' || p.status_pagamento !== 'pago') return false;
+        if (autoAvancadosRef.current.has(p.id)) return false;
+        const viuVirarPago = !!statusAnterior[p.id] && statusAnterior[p.id] !== 'pago';
+        const pagoRecente = !!p.forma_pagamento_online && !!p.pago_em && new Date(p.pago_em).getTime() > limitePagoRecente;
+        return viuVirarPago || pagoRecente;
+      });
       statusPagamentoAnteriorRef.current = Object.fromEntries(novaLista.map((p) => [p.id, p.status_pagamento]));
-      pedidosRecemPagos.forEach((p) => moverStatusRef.current?.(p, 'CONFIRMADO'));
+      pedidosRecemPagos.forEach((p) => {
+        autoAvancadosRef.current.add(p.id);
+        moverStatusRef.current?.(p, 'CONFIRMADO');
+      });
 
       setPedidos(novaLista);
     } catch (error) {
