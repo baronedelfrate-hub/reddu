@@ -494,9 +494,9 @@ export default function PedidosCardapioPage() {
     const gerarTexto = STATUS_MENSAGEM_CLIENTE[novoStatus];
     if (!gerarTexto) return;
     try {
-      // Pedido agendado confirmado: vai como imagem do pedido (a função cuida de tudo).
+      // Pedido agendado (ou feito no balcão) confirmado: vai como imagem do pedido (a função cuida de tudo).
       // Sem imagem (ou se falhar), segue com a mensagem de texto de sempre.
-      if (novoStatus === 'CONFIRMADO' && pedido.data_agendamento) {
+      if (novoStatus === 'CONFIRMADO' && (pedido.data_agendamento || pedido.origem === 'balcao')) {
         const { data: resp } = await supabase.functions.invoke('enviar-confirmacao-pedido', {
           body: { pedido_id: pedido.id, tipo: 'confirmado' },
         });
