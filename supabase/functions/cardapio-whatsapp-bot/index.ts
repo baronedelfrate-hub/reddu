@@ -271,15 +271,19 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (conversaBoasVindas?.id) {
-      const { data: jaEnviada } = await serviceClient
+      // A comparação é feita aqui, não com .in(): o texto da boas-vindas tem aspas, vírgulas e parênteses,
+      // que quebram o filtro `in` do PostgREST (a consulta falhava em silêncio e a boas-vindas se repetia
+      // a cada mensagem do cliente).
+      const { data: enviadasRecentes, error: erroEnviadas } = await serviceClient
         .from('whatsapp_mensagens')
-        .select('id')
+        .select('id, conteudo')
         .eq('conversa_id', conversaBoasVindas.id)
         .eq('from_me', true)
-        .in('conteudo', textosPossiveis)
         .gte('timestamp_mensagem', limite)
-        .limit(1)
-        .maybeSingle();
+        .order('timestamp_mensagem', { ascending: false })
+        .limit(50);
+      if (erroEnviadas) console.error('[cardapio-whatsapp-bot] erro ao checar boas-vindas anterior:', erroEnviadas);
+      const jaEnviada = (enviadasRecentes || []).find((m: { conteudo: string | null }) => textosPossiveis.includes(String(m.conteudo ?? '')));
 
       if (jaEnviada?.id) {
         // Boas-vindas já foi: se a loja ligou as respostas com IA, é ela quem atende.
