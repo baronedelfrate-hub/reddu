@@ -4,6 +4,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { Bot, Store, Loader2 } from 'lucide-react';
 import { hojeLocalISO, ajusteManualVigente, abertaPeloHorario } from '@/utils/horarioLoja';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { EVENTO_ROBO_ALTERADO } from '@/components/RoboDesligadoAviso';
 
 // Botões fixos (cabeçalho) para ligar/desligar o robô do WhatsApp e abrir/fechar
 // a loja no app, sem precisar entrar nas configurações do cardápio.
@@ -21,6 +26,7 @@ export default function StatusRapidoBar() {
   const [config, setConfig] = useState(null);
   const [cardapioAtivo, setCardapioAtivo] = useState(true);
   const [salvando, setSalvando] = useState(null);
+  const [confirmarDesligarRobo, setConfirmarDesligarRobo] = useState(false);
 
   const carregar = useCallback(async () => {
     if (!empresaId) return;
@@ -36,6 +42,11 @@ export default function StatusRapidoBar() {
   }, [empresaId]);
 
   useEffect(() => { carregar(); }, [carregar]);
+  // O aviso de robô desligado também pode ligar o robô: recarrega o estado daqui.
+  useEffect(() => {
+    window.addEventListener(EVENTO_ROBO_ALTERADO, carregar);
+    return () => window.removeEventListener(EVENTO_ROBO_ALTERADO, carregar);
+  }, [carregar]);
 
   // Mantém sincronizado se outra tela/usuário mudar
   useEffect(() => {
@@ -57,6 +68,7 @@ export default function StatusRapidoBar() {
       if (e2) throw e2;
       if (!gravado || gravado.length === 0) throw new Error('Sem permissão para alterar a loja. Peça a um administrador.');
       setConfig(novo);
+      if (chave === 'whatsapp_bot_ativo') window.dispatchEvent(new Event(EVENTO_ROBO_ALTERADO));
       return true;
     } catch (err) {
       toast({ title: 'Não foi possível salvar', description: err.message, variant: 'destructive' });
@@ -74,7 +86,8 @@ export default function StatusRapidoBar() {
   const lojaAberta = manualAtual === 'fechada' ? false : manualAtual === 'aberta' ? true : horarioAberto;
   const lojaFechadaManual = !lojaAberta; // (nome mantido: usado só para cor/texto do botão)
 
-  const alternarBot = () => salvarChave('whatsapp_bot_ativo', !botAtivo);
+  // Ligar é direto; desligar pede confirmação (um clique sem querer deixava os clientes sem resposta).
+  const alternarBot = () => (botAtivo ? setConfirmarDesligarRobo(true) : salvarChave('whatsapp_bot_ativo', true));
   // Clique = inverte o status real. Se o novo status é o que o horário já daria, volta ao automático.
   const alternarLoja = async () => {
     const alvoAberta = !lojaAberta;
@@ -122,6 +135,26 @@ export default function StatusRapidoBar() {
           ? (manualAtual === 'aberta' ? 'Loja aberta manualmente (fora do horário) até o fim do dia. Clique para fechar.' : 'Clique para fechar a loja no app agora.')
           : (manualAtual === 'fechada' ? 'Loja fechada manualmente até o fim do dia. Clique para reabrir.' : 'Fechada pelo horário de funcionamento. Clique para abrir agora.')}
       />
+      <AlertDialog open={confirmarDesligarRobo} onOpenChange={setConfirmarDesligarRobo}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desligar o robô do WhatsApp?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Com o robô desligado, os clientes que escrevem não recebem resposta automática (cardápio, saudação e IA).
+              Só desligue se a equipe vai atender tudo manualmente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Manter ligado</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
+              onClick={() => salvarChave('whatsapp_bot_ativo', false)}
+            >
+              Desligar o robô
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
