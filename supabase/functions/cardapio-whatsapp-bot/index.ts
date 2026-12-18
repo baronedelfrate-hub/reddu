@@ -318,6 +318,23 @@ Deno.serve(async (req) => {
           return jsonResponse({ ok: true, skipped: 'boas-vindas já enviada recentemente' });
         }
 
+        // Cliente que manda várias mensagens seguidas (ex.: "Até que horas?" e "Qual endereço?" com 3 s de
+        // diferença) dispara uma chamada por mensagem, e cada uma enxergava as duas perguntas e respondia
+        // tudo, duplicando a resposta. Espera um instante e, se já chegou mensagem mais nova do cliente,
+        // deixa que a chamada dela responda (o histórico dela já inclui as anteriores).
+        await new Promise((r) => setTimeout(r, 4000));
+        const { data: ultimaDoCliente } = await serviceClient
+          .from('whatsapp_mensagens')
+          .select('conteudo')
+          .eq('conversa_id', conversaBoasVindas.id)
+          .eq('from_me', false)
+          .order('timestamp_mensagem', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (ultimaDoCliente && String(ultimaDoCliente.conteudo ?? '').trim() !== String(texto_recebido || '').trim()) {
+          return jsonResponse({ ok: true, skipped: 'mensagem mais nova do cliente vai ser respondida' });
+        }
+
         let decisao: { acao?: string; resposta?: string } | null = null;
         try {
           const iaResp = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/cardapio-whatsapp-ia`, {
