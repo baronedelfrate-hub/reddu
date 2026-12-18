@@ -29,7 +29,8 @@ const FUSO = 'America/Sao_Paulo';
 const brl = (v: unknown) => Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 // "17/12/2026 às 13:00hrs"
-function dataAgendamentoExtenso(iso: string) {
+function dataAgendamentoExtenso(iso: string | null) {
+  if (!iso) return 'hoje';
   const d = new Date(iso);
   const data = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: FUSO });
   const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: FUSO });
@@ -117,6 +118,8 @@ async function logoComoDataUri(url: unknown): Promise<string | null> {
 }
 
 Deno.serve(async (req) => {
+  // Desfaz a reserva de envio se algo falhar (definida só depois de reservar; por requisição).
+  let liberar: (() => Promise<void>) | null = null;
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -154,17 +157,17 @@ Deno.serve(async (req) => {
       if (!usuarioRow?.empresa_id || usuarioRow.empresa_id !== pedido.empresa_id) {
         return jsonResponse({ ok: false, error: 'Pedido de outra empresa.' }, 403);
       }
-      // Pedido agendado feito pela equipe no balcão já saiu como "confirmado" na criação: não repete.
-      if (pedido.origem === 'balcao' && pedido.data_agendamento && pedido.confirmacao_whatsapp_enviada) {
+      // Pedido feito pela equipe no balcão já saiu como "confirmado" na criação: não repete.
+      if (pedido.origem === 'balcao' && pedido.confirmacao_whatsapp_enviada) {
         return jsonResponse({ ok: true, skipped: 'confirmado na criação' });
       }
     } else if (pedido.confirmacao_whatsapp_enviada) {
       return jsonResponse({ ok: true, skipped: 'já notificado antes' });
     }
-    // Pedido agendado feito pela equipe (balcão/PDV) já nasce aceito pela loja: a mensagem da
+    // Pedido feito pela equipe (balcão/PDV), agendado ou não, já nasce aceito pela loja: a mensagem da
     // criação vai direto como "confirmado" (sem "aguarde a confirmação"). Pedido do cliente
     // (cardápio/IA) segue em duas etapas: recebido e, depois, confirmado.
-    const confirmadoNaCriacao = !confirmado && pedido.origem === 'balcao' && !!pedido.data_agendamento;
+    const confirmadoNaCriacao = !confirmado && pedido.origem === 'balcao';
     const modoConfirmado = confirmado || confirmadoNaCriacao;
 
     const { data: empresa } = await serviceClient
@@ -199,9 +202,9 @@ Deno.serve(async (req) => {
     if (numeroLimpo.length === 10 || numeroLimpo.length === 11) numeroLimpo = '55' + numeroLimpo;
     const cleanBaseUrl = String(config.base_url).replace(/\/+$/, '');
 
-    // Pedido agendado: itens para o resumo (imagem ou texto).
+    // Pedido agendado ou do balcão: itens para o resumo (imagem ou texto).
     let itens: any[] | null = null;
-    if (pedido.data_agendamento) {
+    if (pedido.data_agendamento || pedido.origem === 'balcao') {
       const r = await serviceClient
         .from('pedidos_cardapio_itens')
         .select('combo_grupo_id, produto_id, nome_item, quantidade, subtotal')
@@ -254,6 +257,21 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Reserva o envio antes de mandar: duas chamadas quase simultâneas (cardápio público dispara em mais
+    // de um ponto) não mandam a mensagem duas vezes. Se o envio falhar, a reserva é desfeita.
+    if (!confirmado) {
+      const { data: reserva } = await serviceClient
+        .from('pedidos_cardapio')
+        .update({ confirmacao_whatsapp_enviada: true })
+        .eq('id', pedido.id)
+        .eq('confirmacao_whatsapp_enviada', false)
+        .select('id');
+      if (!reserva?.length) return jsonResponse({ ok: true, skipped: 'já notificado antes' });
+      liberar = async () => {
+        await serviceClient.from('pedidos_cardapio').update({ confirmacao_whatsapp_enviada: false }).eq('id', pedido.id);
+      };
+    }
+
     const enviar = (rota: string, corpo: Record<string, unknown>) =>
       fetch(`${cleanBaseUrl}/message/${rota}/${encodeURIComponent(config.instance_name)}`, {
         method: 'POST',
@@ -280,11 +298,8 @@ Deno.serve(async (req) => {
 
     if (!evoResp!.ok) {
       console.error('[enviar-confirmacao-pedido] falha ao enviar:', evoData);
+      if (liberar) await liberar();
       return jsonResponse({ ok: false, error: 'falha ao enviar mensagem' });
-    }
-
-    if (!confirmado) {
-      await serviceClient.from('pedidos_cardapio').update({ confirmacao_whatsapp_enviada: true }).eq('id', pedido.id);
     }
 
     // Registra no histórico do WhatsApp normal, pra equipe ver junto com o resto
@@ -317,6 +332,7 @@ Deno.serve(async (req) => {
     return jsonResponse({ ok: true, enviado: enviouImagem ? 'imagem' : 'texto' });
   } catch (error) {
     console.error('[enviar-confirmacao-pedido] erro:', error);
+    if (liberar) await liberar();
     return jsonResponse({ ok: false, error: error.message || 'Erro inesperado.' }, 500);
   }
 });
