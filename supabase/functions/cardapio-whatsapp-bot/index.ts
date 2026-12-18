@@ -187,13 +187,40 @@ Deno.serve(async (req) => {
     // Conversa encerrada há pouco: robô fica quieto até bot_retorno_em.
     const { data: conversaAtual } = await serviceClient
       .from('whatsapp_conversas')
-      .select('bot_retorno_em')
+      .select('id, bot_retorno_em')
       .eq('empresa_id', empresa_id)
       .eq('telefone_jid', telefone_jid)
       .maybeSingle();
 
     if (conversaAtual?.bot_retorno_em && new Date(conversaAtual.bot_retorno_em).getTime() > Date.now()) {
       return jsonResponse({ ok: true, skipped: 'aguardando prazo pra o robô voltar' });
+    }
+
+    // A equipe está conversando com o cliente (respondeu pelo celular ou pelo painel há pouco): o robô
+    // não entra no meio, nem com boas-vindas, nem com IA, nem tentando montar pedido (janela padrão de
+    // 20 min, ajustável em whatsapp_bot_humano_minutos). Quando o cliente digita "atendente" o robô
+    // ainda confirma e dispara o alarme, como sempre (isso é tratado antes, acima).
+    if (conversaAtual?.id) {
+      const { data: empresaHumano } = await serviceClient
+        .from('empresas')
+        .select('cardapio_config')
+        .eq('id', empresa_id)
+        .maybeSingle();
+      const minutosHumano = Number(empresaHumano?.cardapio_config?.whatsapp_bot_humano_minutos) || 20;
+      const desdeHumano = new Date(Date.now() - minutosHumano * 60 * 1000).toISOString();
+      const { data: respostaHumana, error: erroHumano } = await serviceClient
+        .from('whatsapp_mensagens')
+        .select('id')
+        .eq('conversa_id', conversaAtual.id)
+        .eq('from_me', true)
+        .in('origem', ['celular', 'painel'])
+        .gte('timestamp_mensagem', desdeHumano)
+        .limit(1)
+        .maybeSingle();
+      if (erroHumano) console.error('[cardapio-whatsapp-bot] erro ao checar resposta da equipe:', erroHumano);
+      if (respostaHumana?.id) {
+        return jsonResponse({ ok: true, skipped: 'equipe está atendendo essa conversa' });
+      }
     }
 
     // Cliente chamou atendente e ainda ninguém respondeu: se a loja ligou "pedido pelo WhatsApp (robô)", ele tenta
