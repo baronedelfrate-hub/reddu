@@ -318,22 +318,22 @@ Deno.serve(async (req) => {
           return jsonResponse({ ok: true, skipped: 'boas-vindas já enviada recentemente' });
         }
 
-        // Cliente que manda várias mensagens seguidas (ex.: "Até que horas?" e "Qual endereço?" com 3 s de
-        // diferença) dispara uma chamada por mensagem, e cada uma enxergava as duas perguntas e respondia
-        // tudo, duplicando a resposta. Espera um instante e, se já chegou mensagem mais nova do cliente,
-        // deixa que a chamada dela responda (o histórico dela já inclui as anteriores).
-        await new Promise((r) => setTimeout(r, 4000));
-        const { data: ultimaDoCliente } = await serviceClient
-          .from('whatsapp_mensagens')
-          .select('conteudo')
-          .eq('conversa_id', conversaBoasVindas.id)
-          .eq('from_me', false)
-          .order('timestamp_mensagem', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (ultimaDoCliente && String(ultimaDoCliente.conteudo ?? '').trim() !== String(texto_recebido || '').trim()) {
-          return jsonResponse({ ok: true, skipped: 'mensagem mais nova do cliente vai ser respondida' });
-        }
+        // Cliente que manda várias mensagens seguidas dispara uma chamada da IA por mensagem, e cada uma
+        // enxergava as perguntas anteriores e respondia tudo, duplicando a resposta. A conferência é feita
+        // DEPOIS que a IA responde (ela leva alguns segundos e novas mensagens chegam nesse meio-tempo):
+        // se já existe mensagem mais nova do cliente, esta chamada descarta a resposta e deixa que a da
+        // mensagem mais nova responda (o histórico dela já inclui as anteriores).
+        const haMensagemMaisNova = async () => {
+          const { data: ultimaDoCliente } = await serviceClient
+            .from('whatsapp_mensagens')
+            .select('conteudo')
+            .eq('conversa_id', conversaBoasVindas.id)
+            .eq('from_me', false)
+            .order('timestamp_mensagem', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          return !!ultimaDoCliente && String(ultimaDoCliente.conteudo ?? '').trim() !== String(texto_recebido || '').trim();
+        };
 
         let decisao: { acao?: string; resposta?: string } | null = null;
         try {
@@ -350,6 +350,11 @@ Deno.serve(async (req) => {
           decisao = iaResp.ok ? await iaResp.json().catch(() => null) : null;
         } catch (e) {
           console.error('[cardapio-whatsapp-bot] erro ao chamar a IA:', e);
+        }
+
+        // Chegou mensagem mais nova durante a espera pela IA: a chamada dela responde por todas.
+        if (decisao?.acao && await haMensagemMaisNova()) {
+          return jsonResponse({ ok: true, skipped: 'mensagem mais nova do cliente vai ser respondida' });
         }
 
         // IA fora do ar ou resposta inválida: o cliente não fica no vácuo.
