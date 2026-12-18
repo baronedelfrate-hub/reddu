@@ -713,6 +713,7 @@ export default function PedidoReabastecimentoPage() {
   const [preview, setPreview] = useState(null);
   const [isGerandoPreview, setIsGerandoPreview] = useState(false);
   const [isSalvandoPedido, setIsSalvandoPedido] = useState(false);
+  const [movsIgnoradas, setMovsIgnoradas] = useState([]);
 
   useEffect(() => {
     if (!empresaId) return;
@@ -741,6 +742,7 @@ export default function PedidoReabastecimentoPage() {
       const movIdsJaUsadas = new Set((jaFaturadas || []).map(v => v.movimentacao_id));
 
       const resultadoPorMercado = [];
+      const ignoradasCalc = [];
       let totalGeralCalc = 0;
 
       for (const mercado of mercadosObjs) {
@@ -758,12 +760,27 @@ export default function PedidoReabastecimentoPage() {
           .eq('empresa_id', empresaId)
           .eq('tipo', 'transferencia')
           .eq('local_destino_id', mercado.id)
+          .eq('nao_faturar_reabastecimento', false)
           .gte('data_movimentacao', `${dataInicio}T00:00:00`)
           .lte('data_movimentacao', `${dataFim}T23:59:59`);
 
         if (error) throw error;
 
         const movsValidos = (movs || []).filter(m => !movIdsJaUsadas.has(m.id));
+
+        // Transferências que a equipe marcou "não faturar": ficam listadas à parte (dá pra incluir de volta).
+        const { data: movsIgnoradas } = await supabase
+          .from('movimentacoes')
+          .select('id, quantidade, produtos(nome)')
+          .eq('empresa_id', empresaId)
+          .eq('tipo', 'transferencia')
+          .eq('local_destino_id', mercado.id)
+          .eq('nao_faturar_reabastecimento', true)
+          .gte('data_movimentacao', `${dataInicio}T00:00:00`)
+          .lte('data_movimentacao', `${dataFim}T23:59:59`);
+        (movsIgnoradas || []).filter(m => !movIdsJaUsadas.has(m.id)).forEach(m => {
+          ignoradasCalc.push({ id: m.id, nome: m.produtos?.nome || 'Produto', quantidade: Number(m.quantidade || 0), mercado: mercado.nome });
+        });
 
         // Até que data esse mercado já foi coberto por algum pedido (gerado ou
         // baixado). Retirada SEM reabastecimento no mesmo dia só vira crédito
@@ -879,8 +896,9 @@ export default function PedidoReabastecimentoPage() {
           dadosVisita.movs.forEach(m => {
             const preco = Number(m.produtos?.preco_bandeja_mercado || m.produtos?.preco_bandeja || 0);
             if (!porProduto[m.produto_id]) {
-              porProduto[m.produto_id] = { produto_id: m.produto_id, nome: m.produtos?.nome || 'Produto', quantidade: 0, valorUnitario: preco, valor: 0, deducoes: {} };
+              porProduto[m.produto_id] = { produto_id: m.produto_id, nome: m.produtos?.nome || 'Produto', quantidade: 0, valorUnitario: preco, valor: 0, deducoes: {}, movIds: [] };
             }
+            porProduto[m.produto_id].movIds.push(m.id);
             porProduto[m.produto_id].quantidade += Number(m.quantidade || 0);
             porProduto[m.produto_id].valor += Number(m.quantidade || 0) * preco;
           });
@@ -1090,6 +1108,7 @@ export default function PedidoReabastecimentoPage() {
         }
       }
 
+      setMovsIgnoradas(ignoradasCalc);
       if (resultadoPorMercado.length === 0) {
         toast({ title: 'Nada pendente', description: 'Nenhum dos mercados selecionados teve reabastecimento nesse período (ou já foi tudo faturado).' });
         setPreview(null);
@@ -1102,6 +1121,22 @@ export default function PedidoReabastecimentoPage() {
       setIsGerandoPreview(false);
     }
   }, [mercadosSelecionados, mercados, dataInicio, dataFim, empresaId, toast, ordemProdutoMap]);
+
+  // Marca/desmarca transferências para mercado como "não faturar neste pedido" e refaz a prévia.
+  const marcarNaoFaturar = async (ids, naoFaturar) => {
+    if (!ids?.length) return;
+    const { error } = await supabase
+      .from('movimentacoes')
+      .update({ nao_faturar_reabastecimento: naoFaturar })
+      .eq('empresa_id', empresaId)
+      .in('id', ids);
+    if (error) {
+      toast({ title: 'Erro ao atualizar', description: error.message, variant: 'destructive' });
+      return;
+    }
+    toast({ title: naoFaturar ? 'Item fora do faturamento' : 'Item incluído de volta' });
+    gerarPreview();
+  };
 
   const confirmarGerarPedido = async () => {
     if (!preview) return;
@@ -1947,6 +1982,20 @@ export default function PedidoReabastecimentoPage() {
                 </div>
               </div>
 
+              {movsIgnoradas.length > 0 && (
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2">
+                  <p className="text-sm font-semibold text-amber-800">Fora deste faturamento (não serão cobrados)</p>
+                  {movsIgnoradas.map(m => (
+                    <div key={m.id} className="flex items-center justify-between gap-3 text-sm text-amber-900">
+                      <span>{m.quantidade}x {m.nome} — {m.mercado}</span>
+                      <button type="button" onClick={() => marcarNaoFaturar([m.id], false)} className="text-xs font-semibold text-blue-700 underline">
+                        Incluir de volta
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {preview && (
                 <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
                   <div className="px-5 py-4 border-b border-gray-100 bg-gray-50">
@@ -1986,6 +2035,15 @@ export default function PedidoReabastecimentoPage() {
                                   <tr key={i}>
                                     <td className="px-3 py-2 text-gray-800">
                                       {item.nome}
+                                      {item.movIds?.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => marcarNaoFaturar(item.movIds, true)}
+                                          title="Tira este item do faturamento (o estoque do mercado não muda)"
+                                          className="ml-2 text-[10px] text-gray-400 hover:text-red-600 underline">
+                                          não faturar
+                                        </button>
+                                      )}
                                       {Object.entries(item.deducoes || {}).map(([motivo, d]) => (
                                         d.quantidade > 0 && (
                                           <span
