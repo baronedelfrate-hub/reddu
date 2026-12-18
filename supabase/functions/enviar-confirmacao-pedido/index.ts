@@ -202,9 +202,10 @@ Deno.serve(async (req) => {
     if (numeroLimpo.length === 10 || numeroLimpo.length === 11) numeroLimpo = '55' + numeroLimpo;
     const cleanBaseUrl = String(config.base_url).replace(/\/+$/, '');
 
-    // Pedido agendado ou do balcão: itens para o resumo (imagem ou texto).
+    // Pedido agendado ou do balcão, ou qualquer pedido na confirmação (inclui o do app): itens para o resumo
+    // (imagem ou texto). O "recebido" do pedido do app comum segue só em texto, como sempre.
     let itens: any[] | null = null;
-    if (pedido.data_agendamento || pedido.origem === 'balcao') {
+    if (pedido.data_agendamento || pedido.origem === 'balcao' || confirmado) {
       const r = await serviceClient
         .from('pedidos_cardapio_itens')
         .select('combo_grupo_id, produto_id, nome_item, quantidade, subtotal')
