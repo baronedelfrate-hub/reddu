@@ -14,6 +14,7 @@ import ResumoPedidosHeader from '@/components/ResumoPedidosHeader';
 import WhatsappAtalho from '@/components/WhatsappAtalho';
 import AgendadosAlertas from '@/components/AgendadosAlertas';
 import AtendenteAlerta from '@/components/AtendenteAlerta';
+import RoboDesligadoAviso from '@/components/RoboDesligadoAviso';
 import MensalidadeAlerta from '@/components/MensalidadeAlerta';
 import {
   LayoutDashboard, Users, MapPin, Package, Boxes, ArrowRightLeft, LogOut, Menu, X, Loader2,
@@ -904,6 +905,9 @@ export default function DashboardLayout({ children }) {
 
           {/* Aviso de mensalidade (banner + popup, com Pix) */}
           <MensalidadeAlerta />
+
+          {/* Faixa vermelha enquanto o robô do WhatsApp está desligado */}
+          <RoboDesligadoAviso />
 
           <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 tablet-scroll w-full m-0">
             {carregandoAcesso ? (
