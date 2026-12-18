@@ -18,7 +18,7 @@ import {
   Settings2, Clock, Wallet, ArrowRight, Smartphone, Monitor, MessageCircle, Pencil,
 } from 'lucide-react';
 import {
-  imprimirCupomPedido, agruparItensPedido, rotuloFormaPagamento,
+  imprimirCupomPedido, atualizarPagamentoPedido, agruparItensPedido, rotuloFormaPagamento,
   formatarDataHoraAgendamento, formatarPreco,
 } from '@/utils/cupomPedidoCardapio';
 
@@ -295,8 +295,8 @@ export default function PedidosAgendadosPage() {
     }
   };
 
-  const imprimir = (p) => {
-    if (!imprimirCupomPedido(p, empresaNome)) {
+  const imprimir = async (p) => {
+    if (!imprimirCupomPedido(await atualizarPagamentoPedido(p), empresaNome)) {
       toast({ title: 'Popup bloqueado', description: 'Permita popups para este site para imprimir.', variant: 'destructive' });
     }
   };

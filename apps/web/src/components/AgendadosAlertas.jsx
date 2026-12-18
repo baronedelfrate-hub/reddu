@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { CalendarClock, Printer, BellRing, Play, Check } from 'lucide-react';
-import { imprimirCupomPedido, formatarDataHoraAgendamento } from '@/utils/cupomPedidoCardapio';
+import { imprimirCupomPedido, atualizarPagamentoPedido, formatarDataHoraAgendamento } from '@/utils/cupomPedidoCardapio';
 
 // Aviso GLOBAL dos pedidos agendados (montado no DashboardLayout, então funciona
 // em qualquer tela do dashboard):
@@ -166,8 +166,10 @@ export default function AgendadosAlertas() {
       if (impressosRef.current.has(p.id)) return;
       impressosRef.current.add(p.id);
       salvarSet(LS_IMPRESSOS, impressosRef.current);
-      const ok = imprimirCupomPedido(p, empresaNome);
-      if (!ok) setFalhaImpressao((prev) => ({ ...prev, [p.id]: true }));
+      atualizarPagamentoPedido(p).then((fresco) => {
+        const ok = imprimirCupomPedido(fresco, empresaNome);
+        if (!ok) setFalhaImpressao((prev) => ({ ...prev, [p.id]: true }));
+      });
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vencidos.map((p) => p.id).join(','), impressaoAuto]);
@@ -200,8 +202,8 @@ export default function AgendadosAlertas() {
     navigate('/dashboard/cardapio/pedidos');
   };
 
-  const reimprimir = (pedido) => {
-    const ok = imprimirCupomPedido(pedido, empresaNome);
+  const reimprimir = async (pedido) => {
+    const ok = imprimirCupomPedido(await atualizarPagamentoPedido(pedido), empresaNome);
     if (!ok) {
       toast({ title: 'Popup bloqueado', description: 'Permita popups para este site para imprimir.', variant: 'destructive' });
     } else {

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import RegistrarPagamentoModal from '@/components/pedidos-cardapio/RegistrarPagamentoModal';
 import { useNFCeEmission } from '@/hooks/useNFCeEmission';
-import { textoOrigemItem } from '@/utils/cupomPedidoCardapio';
+import { textoOrigemItem, atualizarPagamentoPedido } from '@/utils/cupomPedidoCardapio';
 import { montarMensagemPedidoAgendado } from '@/utils/mensagemPedidoWhatsApp';
 
 const COLUNAS = [
@@ -346,7 +346,9 @@ export default function PedidosCardapioPage() {
     return html + `<div class="info bold">* Cobrar do cliente *</div>`;
   };
 
-  const imprimirPedido = (pedido) => {
+  // Busca o pagamento atual (o webhook pode ter confirmado depois de a tela carregar o pedido) e imprime.
+  const imprimirPedido = async (pedidoTela) => {
+    const pedido = await atualizarPagamentoPedido(pedidoTela);
     try {
       const printWindow = window.open('', '_blank', 'width=400,height=700');
       if (!printWindow) {
