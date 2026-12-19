@@ -140,7 +140,7 @@
   }
 
   .tablet-scroll {
-    @apply touch-pan-y overscroll-y-contain;
+    @apply touch-pan-y touch-pinch-zoom overscroll-y-contain;
   }
 
   .scanner-success {
