@@ -489,6 +489,19 @@ function carregarScript3ds(url, ambiente, token) {
     document.head.appendChild(sc);
   });
 }
+// Registra no servidor os erros do cartão que só aparecem no navegador da cliente (a equipe vê no pedido).
+// Nunca manda dados do cartão: só etapa, código e mensagem de erro. Falha em silêncio, sem atrapalhar o pagamento.
+const registrarErroCartao = (pedidoId, etapa, codigo, mensagem) => {
+  try {
+    supabase.rpc('rpc_registrar_erro_cartao', {
+      p_pedido_id: pedidoId,
+      p_etapa: etapa,
+      p_codigo: codigo ? String(codigo) : null,
+      p_mensagem: mensagem ? String(mensagem) : null,
+      p_user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+    }).then(() => {}, () => {});
+  } catch (e) { /* ignora */ }
+};
 const soDigitos = (v, max) => String(v || '').replace(/\D/g, '').slice(0, max);
 const cpfOk = (v) => {
   const d = soDigitos(v, 11);
@@ -547,6 +560,7 @@ function TelaCartaoCielo({ maxParcelas, debitoAtivo, usa3dsCredito, telefone, to
     } catch (e) {
       setSop(null);
       setErroCarga(e.message || 'Não foi possível preparar o pagamento com cartão.');
+      registrarErroCartao(pedidoId, 'preparar', null, e.message);
     } finally {
       setCarregando(false);
     }
@@ -561,6 +575,7 @@ function TelaCartaoCielo({ maxParcelas, debitoAtivo, usa3dsCredito, telefone, to
       .then(() => { if (!cancelado) setMpiPronto(true); })
       .catch((e) => {
         if (cancelado) return;
+        registrarErroCartao(pedidoId, 'carregar_3ds', null, e.message);
         if (debito) setErroCarga(e.message);
         else setMpi(null); // no crédito, segue sem 3DS
       });
@@ -588,10 +603,12 @@ function TelaCartaoCielo({ maxParcelas, debitoAtivo, usa3dsCredito, telefone, to
       onInvalid: (lista) => {
         const msgs = (lista || []).map((r) => `${CAMPOS_SOP[r.Field] || r.Field}: ${r.Message}`);
         setErros(msgs.length ? msgs : ['Confira os dados do cartão.']);
+        registrarErroCartao(pedidoId, 'dados_cartao', null, msgs.join(' | '));
         setEnviando(false); preparar(); // o token do 3DS (se houve) já foi usado
       },
       onError: (r) => {
         console.error('Erro no Silent Order Post:', r?.Code);
+        registrarErroCartao(pedidoId, 'validar_cartao', r?.Code, 'Erro no Silent Order Post');
         callbacksRef.current.toast({ title: 'Não foi possível validar o cartão', description: 'Confira os dados e tente de novo.', variant: 'destructive' });
         setEnviando(false); preparar();
       },
@@ -608,6 +625,7 @@ function TelaCartaoCielo({ maxParcelas, debitoAtivo, usa3dsCredito, telefone, to
           if (!data?.success) throw new Error(data?.error || 'Não foi possível processar o cartão.');
           if (data.status === 'pago') { callbacksRef.current.onAprovado(); return; }
           if (data.status === 'falhou') {
+            registrarErroCartao(pedidoId, 'cartao_recusado', null, `${data.motivo || 'Cartão recusado'}${data.indisponivel ? ' (cartão indisponível)' : ''}`);
             callbacksRef.current.toast({
               title: data.indisponivel ? 'Cartão indisponível no momento' : 'Cartão recusado',
               description: data.motivo || 'Tente outro cartão ou pague com PIX.', variant: 'destructive',
@@ -617,6 +635,7 @@ function TelaCartaoCielo({ maxParcelas, debitoAtivo, usa3dsCredito, telefone, to
           }
           callbacksRef.current.onAguardando();
         } catch (e) {
+          registrarErroCartao(pedidoId, 'cobrar_cartao', null, e.message);
           callbacksRef.current.toast({ title: 'Pagamento não concluído', description: e.message, variant: 'destructive' });
           setEnviando(false); preparar();
         }
@@ -628,21 +647,24 @@ function TelaCartaoCielo({ maxParcelas, debitoAtivo, usa3dsCredito, telefone, to
     if (!sop || enviando || typeof window.bpSop_silentOrderPost !== 'function') return;
     setEnviando(true); setErros([]);
     if (!precisa3ds || !mpi) { rodarSop(null); return; }
-    if (typeof window.bpmpi_authenticate !== 'function') { setEnviando(false); setErroCarga('A autenticação do cartão não carregou. Tente de novo.'); return; }
+    if (typeof window.bpmpi_authenticate !== 'function') { registrarErroCartao(pedidoId, '3ds_nao_carregou', null, 'bpmpi_authenticate indisponível'); setEnviando(false); setErroCarga('A autenticação do cartão não carregou. Tente de novo.'); return; }
     const parar = (titulo, descricao) => {
       callbacksRef.current.toast({ title: titulo, description: descricao, variant: 'destructive' });
       setEnviando(false); preparar();
     };
     // Sem autenticação: no crédito a compra segue (a loja assume o risco); no débito a compra não é possível.
-    const semAutenticacao = (msgDebito) => (debito ? parar('Não foi possível autenticar o cartão', msgDebito) : rodarSop(null));
+    const semAutenticacao = (etapa, e, msgDebito) => {
+      registrarErroCartao(pedidoId, etapa, e?.ReturnCode, e?.ReturnMessage || (debito ? 'débito sem autenticação' : 'crédito seguiu sem autenticação'));
+      return debito ? parar('Não foi possível autenticar o cartão', msgDebito) : rodarSop(null);
+    };
     window.__bpmpiCbs = {
       onReady: () => {},
       onSuccess: (e) => rodarSop({ cavv: e?.Cavv, xid: e?.Xid, eci: e?.Eci, version: e?.Version, referenceId: e?.ReferenceId }),
-      onFailure: () => parar('Autenticação não aprovada', 'O banco não confirmou a autenticação do cartão. Tente de novo, use outro cartão ou pague com PIX.'),
-      onUnenrolled: () => semAutenticacao('Esse cartão não está habilitado para compras no débito pela internet. Use o crédito ou pague com PIX.'),
-      onDisabled: () => semAutenticacao('A autenticação do cartão está indisponível. Tente o crédito ou pague com PIX.'),
-      onError: () => semAutenticacao('Não foi possível autenticar o cartão agora. Tente de novo ou pague com PIX.'),
-      onUnsupportedBrand: () => semAutenticacao('A bandeira desse cartão não aceita débito online. Use o crédito ou pague com PIX.'),
+      onFailure: (e) => { registrarErroCartao(pedidoId, '3ds_nao_aprovado', e?.ReturnCode, e?.ReturnMessage); parar('Autenticação não aprovada', 'O banco não confirmou a autenticação do cartão. Tente de novo, use outro cartão ou pague com PIX.'); },
+      onUnenrolled: (e) => semAutenticacao('3ds_nao_habilitado', e, 'Esse cartão não está habilitado para compras no débito pela internet. Use o crédito ou pague com PIX.'),
+      onDisabled: (e) => semAutenticacao('3ds_indisponivel', e, 'A autenticação do cartão está indisponível. Tente o crédito ou pague com PIX.'),
+      onError: (e) => semAutenticacao('3ds_erro', e, 'Não foi possível autenticar o cartão agora. Tente de novo ou pague com PIX.'),
+      onUnsupportedBrand: (e) => semAutenticacao('3ds_bandeira', e, 'A bandeira desse cartão não aceita débito online. Use o crédito ou pague com PIX.'),
     };
     window.bpmpi_authenticate();
   };
