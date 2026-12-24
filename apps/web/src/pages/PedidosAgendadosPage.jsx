@@ -81,6 +81,22 @@ const faltaTexto = (iso, agora) => {
   return { texto: `em ${Math.floor(min / 1440)} dia(s)`, atrasado: false };
 };
 
+const ROTULO_ERRO_CARTAO = {
+  preparar: 'a tela do cartão não carregou',
+  carregar_3ds: 'a autenticação do cartão não carregou',
+  dados_cartao: 'dados do cartão recusados na validação',
+  validar_cartao: 'a Cielo não validou o cartão',
+  cobrar_cartao: 'erro ao cobrar o cartão',
+  cartao_recusado: 'cartão recusado',
+  '3ds_nao_carregou': 'a autenticação do cartão não carregou',
+  '3ds_nao_aprovado': 'o banco não aprovou a autenticação do cartão',
+  '3ds_nao_habilitado': 'cartão sem autenticação para débito online',
+  '3ds_indisponivel': 'autenticação do cartão indisponível',
+  '3ds_erro': 'erro na autenticação do cartão',
+  '3ds_bandeira': 'bandeira sem débito online',
+};
+const textoErroCartao = (e) => `${ROTULO_ERRO_CARTAO[e.etapa] || e.etapa}${e.mensagem ? ` — ${e.mensagem}` : ''}`;
+
 const infoPagamento = (p, nomes = {}) => {
   if (p.forma_pagamento_online) {
     if (p.status_pagamento === 'pago') {
@@ -115,6 +131,7 @@ export default function PedidosAgendadosPage() {
   const [loading, setLoading] = useState(true);
   const [pedidos, setPedidos] = useState([]);
   const [nomesUsuarios, setNomesUsuarios] = useState({});
+  const [errosCartao, setErrosCartao] = useState({});
   const [emProducao, setEmProducao] = useState(0);
   const [expandido, setExpandido] = useState(null);
   const [agora, setAgora] = useState(() => Date.now());
@@ -163,6 +180,18 @@ export default function PedidosAgendadosPage() {
       }
       idsConhecidosRef.current = new Set(lista.map((p) => p.id));
       setPedidos(lista);
+
+      // Último erro do cartão registrado pela tela da cliente, nos pedidos online ainda não pagos (consulta à parte).
+      const idsNaoPagos = lista.filter((p) => p.forma_pagamento_online && p.status_pagamento !== 'pago').map((p) => p.id);
+      if (idsNaoPagos.length > 0) {
+        supabase.from('cardapio_erros_cartao').select('pedido_id, etapa, mensagem, created_at').in('pedido_id', idsNaoPagos)
+          .order('created_at', { ascending: false }).then(({ data: es }) => {
+            if (!es) return;
+            const mapa = {};
+            es.forEach((e) => { if (!mapa[e.pedido_id]) mapa[e.pedido_id] = e; });
+            setErrosCartao(mapa);
+          });
+      }
 
       // Nome de quem confirmou o pagamento à mão (consulta à parte: se falhar, só some o nome).
       const idsQuem = [...new Set(lista.map((p) => p.pagamento_confirmado_por).filter(Boolean))];
@@ -364,6 +393,11 @@ export default function PedidosAgendadosPage() {
         <div className={`text-xs font-semibold px-2 py-1 rounded-md border flex items-center gap-1 ${pag.cls}`}>
           <Wallet className="h-3.5 w-3.5" /> {pag.texto}
         </div>
+        {!pag.pago && errosCartao[p.id] && (
+          <p className="text-xs text-red-700">
+            Último erro do cartão ({new Date(errosCartao[p.id].created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}): {textoErroCartao(errosCartao[p.id])}
+          </p>
+        )}
 
         <div className="flex items-center justify-between">
           <button className="text-xs text-gray-500 hover:text-gray-800 flex items-center gap-1" onClick={() => setExpandido(aberto ? null : p.id)}>
