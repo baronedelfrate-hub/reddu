@@ -81,13 +81,20 @@ const faltaTexto = (iso, agora) => {
   return { texto: `em ${Math.floor(min / 1440)} dia(s)`, atrasado: false };
 };
 
-const infoPagamento = (p) => {
+const infoPagamento = (p, nomes = {}) => {
   if (p.forma_pagamento_online) {
     if (p.status_pagamento === 'pago') {
-      return { texto: `${rotuloFormaPagamento(p.forma_pagamento_online)} online — pago${p.pagamento_confirmado_manualmente ? ' (confirmado pela loja)' : ''}`, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', pago: true };
+      const quem = p.pagamento_confirmado_manualmente
+        ? ` (confirmado pela loja${nomes[p.pagamento_confirmado_por] ? ` por ${nomes[p.pagamento_confirmado_por]}` : ''})`
+        : '';
+      return { texto: `${rotuloFormaPagamento(p.forma_pagamento_online)} online — pago${quem}`, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', pago: true };
     }
-    if (p.status_pagamento === 'falhou') return { texto: 'Pagamento online falhou', cls: 'bg-red-50 text-red-700 border-red-200', pago: false };
-    return { texto: 'Aguardando pagamento online', cls: 'bg-amber-50 text-amber-700 border-amber-200', pago: false };
+    // Pagamento online NÃO concluído: em vermelho, para ninguém produzir/aceitar achando que está pago.
+    if (p.status_pagamento === 'falhou') return { texto: 'Pagamento online falhou — NÃO foi cobrado', cls: 'bg-red-50 text-red-700 border-red-300', pago: false, alerta: true };
+    if (String(p.forma_pagamento_online).toLowerCase() !== 'pix') {
+      return { texto: `${rotuloFormaPagamento(p.forma_pagamento_online)}: pagamento NÃO concluído — não produzir sem conferir na Cielo`, cls: 'bg-red-50 text-red-700 border-red-300', pago: false, alerta: true };
+    }
+    return { texto: 'Aguardando pagamento do Pix', cls: 'bg-amber-50 text-amber-700 border-amber-200', pago: false };
   }
   const quando = p.tipo_entrega === 'entrega' ? 'na entrega' : 'na retirada';
   if (p.pagamento_entrega_tipo === 'dinheiro') {
@@ -107,6 +114,7 @@ export default function PedidosAgendadosPage() {
 
   const [loading, setLoading] = useState(true);
   const [pedidos, setPedidos] = useState([]);
+  const [nomesUsuarios, setNomesUsuarios] = useState({});
   const [emProducao, setEmProducao] = useState(0);
   const [expandido, setExpandido] = useState(null);
   const [agora, setAgora] = useState(() => Date.now());
@@ -155,6 +163,14 @@ export default function PedidosAgendadosPage() {
       }
       idsConhecidosRef.current = new Set(lista.map((p) => p.id));
       setPedidos(lista);
+
+      // Nome de quem confirmou o pagamento à mão (consulta à parte: se falhar, só some o nome).
+      const idsQuem = [...new Set(lista.map((p) => p.pagamento_confirmado_por).filter(Boolean))];
+      if (idsQuem.length > 0) {
+        supabase.from('usuarios').select('id, nome').in('id', idsQuem).then(({ data: us }) => {
+          if (us) setNomesUsuarios((prev) => ({ ...prev, ...Object.fromEntries(us.map((u) => [u.id, u.nome])) }));
+        });
+      }
 
       const { count } = await supabase
         .from('pedidos_cardapio')
@@ -302,7 +318,7 @@ export default function PedidosAgendadosPage() {
   };
 
   const renderCard = (p, coluna) => {
-    const pag = infoPagamento(p);
+    const pag = infoPagamento(p, nomesUsuarios);
     const origem = ORIGEM_INFO[p.origem] || ORIGEM_INFO.app;
     const OrigemIcon = origem.icon;
     const falta = faltaTexto(p.data_agendamento, agora);
@@ -312,7 +328,7 @@ export default function PedidosAgendadosPage() {
     const naHoraDeProduzir = p.data_agendamento && (new Date(p.data_agendamento).getTime() - antecedenciaMs <= agora);
 
     return (
-      <div key={p.id} className={`bg-white rounded-xl border p-3 shadow-sm space-y-2 ${novosIds.has(p.id) ? 'ring-2 ring-amber-400 animate-pulse' : 'border-gray-200'} ${coluna === 'aceitos' && naHoraDeProduzir ? 'border-red-400 ring-1 ring-red-300' : ''}`}>
+      <div key={p.id} className={`bg-white rounded-xl border p-3 shadow-sm space-y-2 ${novosIds.has(p.id) ? 'ring-2 ring-amber-400 animate-pulse' : (pag.alerta ? 'border-red-400 bg-red-50/40' : 'border-gray-200')} ${coluna === 'aceitos' && naHoraDeProduzir ? 'border-red-400 ring-1 ring-red-300' : ''}`}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="font-black text-gray-900">#{p.numero_pedido} <span className="font-semibold text-gray-700">{p.cliente_nome}</span></p>
@@ -467,7 +483,9 @@ export default function PedidosAgendadosPage() {
             <AlertDialogTitle>Aceitar pedido #{aceitarAlvo?.numero_pedido} de {aceitarAlvo?.cliente_nome}?</AlertDialogTitle>
             <AlertDialogDescription>
               {aceitarAlvo && aceitarAlvo.forma_pagamento_online && aceitarAlvo.status_pagamento !== 'pago'
-                ? 'O pagamento online ainda não caiu. Só aceite se você já recebeu o valor por outro meio.'
+                ? (String(aceitarAlvo.forma_pagamento_online).toLowerCase() === 'pix'
+                  ? 'O Pix ainda não caiu. Só aceite se você já viu o valor recebido (painel da Cielo ou extrato).'
+                  : 'O pagamento no cartão NÃO foi concluído. Se a cliente disse que deu erro, normalmente não houve cobrança. Só aceite se você conferiu a venda no painel da Cielo.')
                 : 'Ele fica em "Aceitos" até a hora de produzir.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
