@@ -71,6 +71,36 @@ import {
 // ser que tenham conversa ou cadastro/pedido na loja (aí são clientes de verdade).
 const CORTE_NUMERO_ATUAL = '2026-12-15T00:00:00Z';
 
+// Horário de Brasília em minutos desde 00:00 e leitura de "HH:MM[:SS]".
+function minutosAgoraBrasilia() {
+  const partes = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date());
+  return (Number(partes.find((p) => p.type === 'hour')?.value || 0) % 24) * 60 + Number(partes.find((p) => p.type === 'minute')?.value || 0);
+}
+function paraMinutos(hora) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hora || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+function hhmm(hora) {
+  const min = paraMinutos(hora);
+  return min === null ? '' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+}
+// Mesma regra da função campanha-processor: texto explicando por que a campanha está esperando, ou null.
+function motivoEspera(c) {
+  if (c.agendada_para && Date.now() < new Date(c.agendada_para).getTime()) {
+    return `Começa em ${new Date(c.agendada_para).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
+  }
+  const ini = paraMinutos(c.janela_inicio);
+  const fim = paraMinutos(c.janela_fim);
+  if (ini !== null && fim !== null && ini !== fim) {
+    const agora = minutosAgoraBrasilia();
+    const dentro = ini < fim ? agora >= ini && agora < fim : agora >= ini || agora < fim;
+    if (!dentro) return `Aguardando a janela, retoma às ${hhmm(c.janela_inicio)}`;
+  }
+  return null;
+}
+
 const STATUS_CAMPANHA = {
   rascunho: { label: 'Rascunho', className: 'bg-gray-200 text-gray-700' },
   em_andamento: { label: 'Em andamento', className: 'bg-emerald-600 text-white' },
@@ -142,6 +172,11 @@ export default function WhatsAppDisparosPage() {
   const [mensagensPorMinuto, setMensagensPorMinuto] = useState(8);
   // Texto digitado no campo: pode ficar vazio enquanto a pessoa digita; o valor válido (1 a 30) vai para mensagensPorMinuto.
   const [taxaTexto, setTaxaTexto] = useState('8');
+  const [usarJanela, setUsarJanela] = useState(false);
+  const [janelaInicio, setJanelaInicio] = useState('09:00');
+  const [janelaFim, setJanelaFim] = useState('18:30');
+  const [usarAgendamento, setUsarAgendamento] = useState(false);
+  const [agendadaPara, setAgendadaPara] = useState('');
   const [contatosImportados, setContatosImportados] = useState([]);
   const [colunasDetectadas, setColunasDetectadas] = useState([]);
   const [isImportando, setIsImportando] = useState(false);
@@ -237,6 +272,11 @@ export default function WhatsAppDisparosPage() {
     setImagemPreview(null);
     setMensagensPorMinuto(8);
     setTaxaTexto('8');
+    setUsarJanela(false);
+    setJanelaInicio('09:00');
+    setJanelaFim('18:30');
+    setUsarAgendamento(false);
+    setAgendadaPara('');
     setContatosImportados([]);
     setColunasDetectadas([]);
     setErroImportacao(null);
@@ -486,6 +526,9 @@ export default function WhatsAppDisparosPage() {
           nome: nomeCampanha.trim(),
           mensagem_template: mensagemTemplate.trim(),
           imagem_url: imagemUrl,
+          janela_inicio: usarJanela ? janelaInicio : null,
+          janela_fim: usarJanela ? janelaFim : null,
+          agendada_para: usarAgendamento && agendadaPara ? new Date(agendadaPara).toISOString() : null,
           mensagens_por_minuto: mensagensPorMinuto,
           status: statusInicial,
           total_contatos: contatosImportados.length,
@@ -655,7 +698,9 @@ export default function WhatsAppDisparosPage() {
   };
 
   const podeAvancarEtapa1 = nomeCampanha.trim() && mensagemTemplate.trim();
-  const podeIniciar = contatosImportados.length > 0 && mensagensPorMinuto >= 1;
+  const janelaValida = !usarJanela || (janelaInicio && janelaFim && janelaInicio !== janelaFim);
+  const agendamentoValido = !usarAgendamento || (agendadaPara && new Date(agendadaPara).getTime() > Date.now());
+  const podeIniciar = contatosImportados.length > 0 && mensagensPorMinuto >= 1 && janelaValida && agendamentoValido;
 
   const mensagemPreview = useMemo(() => {
     if (!mensagemTemplate.trim() || contatosImportados.length === 0) return '';
@@ -672,11 +717,18 @@ export default function WhatsAppDisparosPage() {
   const tempoEstimado = useMemo(() => {
     if (contatosImportados.length === 0 || mensagensPorMinuto === 0) return null;
     const minutos = Math.ceil(contatosImportados.length / mensagensPorMinuto);
+    const ini = usarJanela ? paraMinutos(janelaInicio) : null;
+    const fim = usarJanela ? paraMinutos(janelaFim) : null;
+    if (ini !== null && fim !== null && ini !== fim) {
+      const porDia = ini < fim ? fim - ini : 1440 - ini + fim;
+      const dias = Math.ceil(minutos / porDia);
+      return dias <= 1 ? `~${Math.floor(minutos / 60)}h ${minutos % 60}min, em 1 dia` : `~${dias} dias (${Math.round(porDia / 60 * 10) / 10}h de envio por dia)`;
+    }
     if (minutos < 60) return `~${minutos} min`;
     const horas = Math.floor(minutos / 60);
     const restoMin = minutos % 60;
     return `~${horas}h${restoMin > 0 ? ` ${restoMin}min` : ''}`;
-  }, [contatosImportados.length, mensagensPorMinuto]);
+  }, [contatosImportados.length, mensagensPorMinuto, usarJanela, janelaInicio, janelaFim]);
 
   if (!empresaId) {
     return (
@@ -792,9 +844,15 @@ export default function WhatsAppDisparosPage() {
                               {campanha.nome}
                             </button>
                             <p className="text-xs text-gray-500">{campanha.total_contatos} contatos</p>
+                            {campanha.janela_inicio && campanha.janela_fim && (
+                              <p className="text-xs text-gray-500">Envia das {hhmm(campanha.janela_inicio)} às {hhmm(campanha.janela_fim)}</p>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Badge className={statusInfo.className}>{statusInfo.label}</Badge>
+                            {campanha.status === 'em_andamento' && motivoEspera(campanha) && (
+                              <p className="text-xs text-amber-700 mt-1">{motivoEspera(campanha)}</p>
+                            )}
                           </TableCell>
                           <TableCell className="min-w-[160px]">
                             <div className="flex items-center gap-2">
@@ -1171,6 +1229,43 @@ export default function WhatsAppDisparosPage() {
                   <p className="text-xs text-gray-500">
                     Recomendado: entre 5 e 15 (para listas grandes, de 3 a 5). Valores altos aumentam o risco de bloqueio do número.
                   </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 text-sm font-medium text-gray-900">
+                    <input type="checkbox" checked={usarJanela} onChange={(e) => setUsarJanela(e.target.checked)} />
+                    Enviar só em um horário (horário de Brasília)
+                  </label>
+                  {usarJanela && (
+                    <div className="flex items-center gap-2 text-sm text-gray-700">
+                      <span>Das</span>
+                      <Input type="time" value={janelaInicio} onChange={(e) => setJanelaInicio(e.target.value)} className="w-28 bg-white text-gray-900 border-gray-300" />
+                      <span>às</span>
+                      <Input type="time" value={janelaFim} onChange={(e) => setJanelaFim(e.target.value)} className="w-28 bg-white text-gray-900 border-gray-300" />
+                    </div>
+                  )}
+                  {usarJanela && !janelaValida && (
+                    <p className="text-xs text-red-600">Informe início e fim diferentes.</p>
+                  )}
+                  {usarJanela && (
+                    <p className="text-xs text-gray-500">Fora desse horário o disparo fica parado e retoma sozinho no dia seguinte.</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 text-sm font-medium text-gray-900">
+                    <input type="checkbox" checked={usarAgendamento} onChange={(e) => setUsarAgendamento(e.target.checked)} />
+                    Começar em data e hora agendadas
+                  </label>
+                  {usarAgendamento && (
+                    <Input type="datetime-local" value={agendadaPara} onChange={(e) => setAgendadaPara(e.target.value)} className="w-56 bg-white text-gray-900 border-gray-300" />
+                  )}
+                  {usarAgendamento && !agendamentoValido && (
+                    <p className="text-xs text-red-600">Escolha uma data e hora no futuro.</p>
+                  )}
+                  {usarAgendamento && (
+                    <p className="text-xs text-gray-500">Depois de clicar em "Iniciar disparo", a campanha só começa a enviar nesse horário.</p>
+                  )}
                 </div>
 
                 <Card>
