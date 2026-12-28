@@ -101,6 +101,18 @@ function motivoEspera(c) {
   return null;
 }
 
+// O servidor devolve no máximo 1000 linhas por consulta; lê todas as páginas.
+async function buscarTudo(montarConsulta) {
+  const linhas = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await montarConsulta().range(from, from + 999);
+    if (error) throw error;
+    linhas.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return linhas;
+}
+
 const STATUS_CAMPANHA = {
   rascunho: { label: 'Rascunho', className: 'bg-gray-200 text-gray-700' },
   em_andamento: { label: 'Em andamento', className: 'bg-emerald-600 text-white' },
@@ -188,6 +200,7 @@ export default function WhatsAppDisparosPage() {
   const [buscaAgenda, setBuscaAgenda] = useState('');
   const [somenteComNome, setSomenteComNome] = useState(false);
   const [somenteNumeroAtual, setSomenteNumeroAtual] = useState(true);
+  const [ocultarJaEmCampanha, setOcultarJaEmCampanha] = useState(true);
   const [selecionadosAgenda, setSelecionadosAgenda] = useState(() => new Set());
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
@@ -396,28 +409,36 @@ export default function WhatsAppDisparosPage() {
     if (agenda.length > 0 || !empresaId) return;
     setCarregandoAgenda(true);
     try {
-      const todos = [];
-      for (let from = 0; ; from += 1000) {
-        const { data, error } = await supabase
+      const todos = await buscarTudo(() =>
+        supabase
           .from('whatsapp_contatos')
           .select('id, nome, push_name, telefone, created_at')
           .eq('empresa_id', empresaId)
           .order('nome', { ascending: true, nullsFirst: false })
-          .range(from, from + 999);
-        if (error) throw error;
-        todos.push(...(data || []));
-        if (!data || data.length < 1000) break;
-      }
+          .order('id', { ascending: true })
+      );
       // Quem já falou com a loja ou tem cadastro no cardápio é cliente, mesmo se entrou na agenda antes do corte.
-      const [{ data: conversas }, { data: clientes }] = await Promise.all([
-        supabase.from('whatsapp_conversas').select('telefone_jid').eq('empresa_id', empresaId),
-        supabase.from('cardapio_clientes').select('telefone').eq('empresa_id', empresaId),
+      // Também marca quem já está numa campanha dos últimos 3 dias, para não receber a mesma mensagem duas vezes.
+      const desde = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
+      const [conversas, clientes, emCampanha] = await Promise.all([
+        buscarTudo(() => supabase.from('whatsapp_conversas').select('telefone_jid').eq('empresa_id', empresaId).order('id')),
+        buscarTudo(() => supabase.from('cardapio_clientes').select('telefone').eq('empresa_id', empresaId).order('id')),
+        buscarTudo(() =>
+          supabase
+            .from('whatsapp_campanha_destinatarios')
+            .select('telefone')
+            .eq('empresa_id', empresaId)
+            .in('status', ['pendente', 'enviando', 'enviado'])
+            .gte('created_at', desde)
+            .order('id')
+        ),
       ]);
       const semDdi = (t) => (t.startsWith('55') && t.length > 11 ? t.slice(2) : t);
       const conhecidos = new Set([
-        ...(conversas || []).map((c) => semDdi(normalizarTelefone(String(c.telefone_jid || '').split('@')[0]))),
-        ...(clientes || []).map((c) => semDdi(normalizarTelefone(c.telefone))),
+        ...conversas.map((c) => semDdi(normalizarTelefone(String(c.telefone_jid || '').split('@')[0]))),
+        ...clientes.map((c) => semDdi(normalizarTelefone(c.telefone))),
       ]);
+      const jaEmCampanha = new Set(emCampanha.map((c) => semDdi(normalizarTelefone(c.telefone))));
       setAgenda(
         todos
           .filter((c) => normalizarTelefone(c.telefone).length >= 10)
@@ -428,6 +449,7 @@ export default function WhatsAppDisparosPage() {
               nome: (c.nome || c.push_name || '').trim(),
               telefone,
               numeroAtual: c.created_at >= CORTE_NUMERO_ATUAL || conhecidos.has(semDdi(telefone)),
+              jaEmCampanha: jaEmCampanha.has(semDdi(telefone)),
             };
           })
       );
@@ -443,10 +465,13 @@ export default function WhatsAppDisparosPage() {
     return agenda.filter((c) => {
       if (somenteComNome && !c.nome) return false;
       if (somenteNumeroAtual && !c.numeroAtual) return false;
+      if (ocultarJaEmCampanha && c.jaEmCampanha) return false;
       if (!termo) return true;
       return c.nome.toLowerCase().includes(termo) || c.telefone.includes(termo.replace(/\D/g, '') || '\u0000');
     });
-  }, [agenda, buscaAgenda, somenteComNome, somenteNumeroAtual]);
+  }, [agenda, buscaAgenda, somenteComNome, somenteNumeroAtual, ocultarJaEmCampanha]);
+
+  const emCampanhaRecente = useMemo(() => agenda.filter((c) => c.jaEmCampanha).length, [agenda]);
 
   const ocultosNumeroAntigo = useMemo(() => agenda.filter((c) => !c.numeroAtual).length, [agenda]);
 
@@ -530,9 +555,9 @@ export default function WhatsAppDisparosPage() {
           janela_fim: usarJanela ? janelaFim : null,
           agendada_para: usarAgendamento && agendadaPara ? new Date(agendadaPara).toISOString() : null,
           mensagens_por_minuto: mensagensPorMinuto,
-          status: statusInicial,
+          // Sempre nasce como rascunho: só vira "em andamento" depois que TODOS os contatos entraram na fila.
+          status: 'rascunho',
           total_contatos: contatosImportados.length,
-          iniciada_em: statusInicial === 'em_andamento' ? new Date().toISOString() : null,
         })
         .select('id')
         .single();
@@ -549,11 +574,41 @@ export default function WhatsAppDisparosPage() {
         status: 'pendente',
       }));
 
-      // Insere em blocos de 500 pra não estourar o limite de payload
-      for (let i = 0; i < destinatarios.length; i += 500) {
-        const bloco = destinatarios.slice(i, i + 500);
-        const { error: destError } = await supabase.from('whatsapp_campanha_destinatarios').insert(bloco);
-        if (destError) throw destError;
+      try {
+        // Insere em blocos de 250 (com até 3 tentativas cada) pra não estourar o limite de payload
+        for (let i = 0; i < destinatarios.length; i += 250) {
+          const bloco = destinatarios.slice(i, i + 250);
+          let ultimoErro = null;
+          for (let tentativa = 0; tentativa < 3; tentativa += 1) {
+            const { error: destError } = await supabase.from('whatsapp_campanha_destinatarios').insert(bloco);
+            ultimoErro = destError;
+            if (!destError) break;
+            await new Promise((r) => setTimeout(r, 1500 * (tentativa + 1)));
+          }
+          if (ultimoErro) throw ultimoErro;
+        }
+
+        // Confere que todos entraram na fila antes de liberar o envio
+        const { count: naFila, error: contagemError } = await supabase
+          .from('whatsapp_campanha_destinatarios')
+          .select('id', { count: 'exact', head: true })
+          .eq('campanha_id', campanha.id);
+        if (contagemError) throw contagemError;
+        if (naFila !== destinatarios.length) {
+          throw new Error(`Só ${naFila} de ${destinatarios.length} contatos entraram na fila.`);
+        }
+
+        if (statusInicial === 'em_andamento') {
+          const { error: iniciarError } = await supabase
+            .from('whatsapp_campanhas')
+            .update({ status: 'em_andamento', iniciada_em: new Date().toISOString() })
+            .eq('id', campanha.id);
+          if (iniciarError) throw iniciarError;
+        }
+      } catch (erroFila) {
+        // Não deixa uma campanha pela metade: cancela e avisa, para nada ser enviado.
+        await supabase.from('whatsapp_campanhas').update({ status: 'cancelada' }).eq('id', campanha.id);
+        throw new Error(`A campanha não foi iniciada e nada foi enviado. ${erroFila.message || ''} Tente criar de novo.`);
       }
 
       toast({
@@ -574,6 +629,20 @@ export default function WhatsAppDisparosPage() {
   const handleMudarStatusCampanha = async (campanha, novoStatus) => {
     try {
       const payload = { status: novoStatus };
+      if (novoStatus === 'em_andamento' && campanha.status === 'rascunho') {
+        const { count: naFila } = await supabase
+          .from('whatsapp_campanha_destinatarios')
+          .select('id', { count: 'exact', head: true })
+          .eq('campanha_id', campanha.id);
+        if (naFila !== campanha.total_contatos) {
+          toast({
+            title: 'Rascunho incompleto',
+            description: `Só ${naFila} de ${campanha.total_contatos} contatos estão na fila. Crie a campanha de novo.`,
+            variant: 'destructive',
+          });
+          return;
+        }
+      }
       if (novoStatus === 'em_andamento' && !campanha.iniciada_em) {
         payload.iniciada_em = new Date().toISOString();
       }
@@ -974,6 +1043,13 @@ export default function WhatsAppDisparosPage() {
                 <span className="text-xs text-gray-500">({ocultosNumeroAntigo} do número antigo {somenteNumeroAtual ? 'ocultos' : 'na lista'})</span>
               )}
             </label>
+            {emCampanhaRecente > 0 && (
+              <label className="flex items-center gap-2 text-sm text-gray-700" data-testid="filtro-em-campanha">
+                <input type="checkbox" checked={ocultarJaEmCampanha} onChange={(e) => setOcultarJaEmCampanha(e.target.checked)} />
+                Ocultar quem já está em campanha recente
+                <span className="text-xs text-gray-500">({emCampanhaRecente} nos últimos 3 dias)</span>
+              </label>
+            )}
             <div className="flex items-center justify-between text-sm text-gray-600">
               <span>
                 {agendaFiltrada.length} na lista · {selecionadosAgenda.size} selecionado(s)
