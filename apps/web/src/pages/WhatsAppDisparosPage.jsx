@@ -66,6 +66,11 @@ import {
   ImagePlus,
 } from 'lucide-react';
 
+// O número do WhatsApp foi trocado: a agenda do número antigo foi importada em 10/12/2026 e a do
+// número atual em 15/12/2026. Contatos que entraram antes do corte são do número antigo, a não
+// ser que tenham conversa ou cadastro/pedido na loja (aí são clientes de verdade).
+const CORTE_NUMERO_ATUAL = '2026-12-15T00:00:00Z';
+
 const STATUS_CAMPANHA = {
   rascunho: { label: 'Rascunho', className: 'bg-gray-200 text-gray-700' },
   em_andamento: { label: 'Em andamento', className: 'bg-emerald-600 text-white' },
@@ -145,6 +150,7 @@ export default function WhatsAppDisparosPage() {
   const [carregandoAgenda, setCarregandoAgenda] = useState(false);
   const [buscaAgenda, setBuscaAgenda] = useState('');
   const [somenteComNome, setSomenteComNome] = useState(false);
+  const [somenteNumeroAtual, setSomenteNumeroAtual] = useState(true);
   const [selecionadosAgenda, setSelecionadosAgenda] = useState(() => new Set());
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
@@ -336,7 +342,7 @@ export default function WhatsAppDisparosPage() {
       for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase
           .from('whatsapp_contatos')
-          .select('id, nome, push_name, telefone')
+          .select('id, nome, push_name, telefone, created_at')
           .eq('empresa_id', empresaId)
           .order('nome', { ascending: true, nullsFirst: false })
           .range(from, from + 999);
@@ -344,14 +350,28 @@ export default function WhatsAppDisparosPage() {
         todos.push(...(data || []));
         if (!data || data.length < 1000) break;
       }
+      // Quem já falou com a loja ou tem cadastro no cardápio é cliente, mesmo se entrou na agenda antes do corte.
+      const [{ data: conversas }, { data: clientes }] = await Promise.all([
+        supabase.from('whatsapp_conversas').select('telefone_jid').eq('empresa_id', empresaId),
+        supabase.from('cardapio_clientes').select('telefone').eq('empresa_id', empresaId),
+      ]);
+      const semDdi = (t) => (t.startsWith('55') && t.length > 11 ? t.slice(2) : t);
+      const conhecidos = new Set([
+        ...(conversas || []).map((c) => semDdi(normalizarTelefone(String(c.telefone_jid || '').split('@')[0]))),
+        ...(clientes || []).map((c) => semDdi(normalizarTelefone(c.telefone))),
+      ]);
       setAgenda(
         todos
           .filter((c) => normalizarTelefone(c.telefone).length >= 10)
-          .map((c) => ({
-            id: c.id,
-            nome: (c.nome || c.push_name || '').trim(),
-            telefone: normalizarTelefone(c.telefone),
-          }))
+          .map((c) => {
+            const telefone = normalizarTelefone(c.telefone);
+            return {
+              id: c.id,
+              nome: (c.nome || c.push_name || '').trim(),
+              telefone,
+              numeroAtual: c.created_at >= CORTE_NUMERO_ATUAL || conhecidos.has(semDdi(telefone)),
+            };
+          })
       );
     } catch (error) {
       toast({ title: 'Erro ao carregar contatos do WhatsApp', description: error.message, variant: 'destructive' });
@@ -364,10 +384,13 @@ export default function WhatsAppDisparosPage() {
     const termo = buscaAgenda.trim().toLowerCase();
     return agenda.filter((c) => {
       if (somenteComNome && !c.nome) return false;
+      if (somenteNumeroAtual && !c.numeroAtual) return false;
       if (!termo) return true;
       return c.nome.toLowerCase().includes(termo) || c.telefone.includes(termo.replace(/\D/g, '') || '\u0000');
     });
-  }, [agenda, buscaAgenda, somenteComNome]);
+  }, [agenda, buscaAgenda, somenteComNome, somenteNumeroAtual]);
+
+  const ocultosNumeroAntigo = useMemo(() => agenda.filter((c) => !c.numeroAtual).length, [agenda]);
 
   const alternarContatoAgenda = (id) => {
     setSelecionadosAgenda((prev) => {
@@ -867,6 +890,13 @@ export default function WhatsAppDisparosPage() {
             <label className="flex items-center gap-2 text-sm text-gray-700">
               <input type="checkbox" checked={somenteComNome} onChange={(e) => setSomenteComNome(e.target.checked)} />
               Mostrar só contatos com nome
+            </label>
+            <label className="flex items-center gap-2 text-sm text-gray-700" data-testid="filtro-numero-atual">
+              <input type="checkbox" checked={somenteNumeroAtual} onChange={(e) => setSomenteNumeroAtual(e.target.checked)} />
+              Só contatos do número atual
+              {ocultosNumeroAntigo > 0 && (
+                <span className="text-xs text-gray-500">({ocultosNumeroAntigo} do número antigo {somenteNumeroAtual ? 'ocultos' : 'na lista'})</span>
+              )}
             </label>
             <div className="flex items-center justify-between text-sm text-gray-600">
               <span>
