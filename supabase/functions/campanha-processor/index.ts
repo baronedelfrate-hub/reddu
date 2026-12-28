@@ -16,6 +16,23 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.30.0';
 
+// Trava de segurança contra bloqueio do número: no máximo esta quantidade de mensagens de campanha por
+// dia (dia de Brasília) para cada empresa. O WhatsApp restringe números que disparam em massa.
+const LIMITE_DIARIO = 150;
+
+// Texto de erro legível, venha a mensagem da Evolution como texto, lista ou objeto.
+function textoErro(evoData: any, padrao: string): string {
+  const m = evoData?.response?.message ?? evoData?.message ?? evoData?.error;
+  const primeiro = Array.isArray(m) ? m[0] : m;
+  if (primeiro == null) return padrao;
+  return typeof primeiro === 'string' ? primeiro : JSON.stringify(primeiro).slice(0, 200);
+}
+
+// Erro de conexão do WhatsApp (instância caiu/desconectou): não é culpa do contato.
+function erroDeConexao(texto: string): boolean {
+  return /connection closed|not connected|disconnect|desconect|logged out|ECONN|fetch failed|timed? ?out/i.test(texto);
+}
+
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -159,10 +176,24 @@ Deno.serve(async (req) => {
         continue;
       }
 
+      // Limite diário por empresa (dia de Brasília): passou, espera até amanhã.
+      const hojeBR = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+      const { count: enviadosHoje } = await serviceClient
+        .from('whatsapp_campanha_destinatarios')
+        .select('id', { count: 'exact', head: true })
+        .eq('empresa_id', campanha.empresa_id)
+        .eq('status', 'enviado')
+        .gte('enviado_em', `${hojeBR}T00:00:00-03:00`);
+      const restanteHoje = LIMITE_DIARIO - (enviadosHoje ?? 0);
+      if (restanteHoje <= 0) {
+        resultados[campanha.id] = { skipped: `limite diário de ${LIMITE_DIARIO} atingido` };
+        continue;
+      }
+
       // Pega o lote da vez, já marcando como "enviando" (evita corrida com outra execução)
       const { data: lote, error: loteError } = await serviceClient.rpc('rpc_pegar_lote_campanha', {
         p_campanha_id: campanha.id,
-        p_quantidade: campanha.mensagens_por_minuto,
+        p_quantidade: Math.min(campanha.mensagens_por_minuto, restanteHoje),
       });
 
       if (loteError) {
@@ -193,6 +224,7 @@ Deno.serve(async (req) => {
       const intervaloMs = lote.length > 1 ? Math.floor(50000 / lote.length) : 0;
       let enviados = 0;
       let erros = 0;
+      const falhasDeConexao: string[] = [];
 
       for (const destinatario of lote) {
         const numeroLimpo = normalizarNumeroBR(destinatario.telefone);
@@ -223,7 +255,7 @@ Deno.serve(async (req) => {
           const evoData = await evoResponse.json().catch(() => ({}));
 
           if (!evoResponse.ok) {
-            throw new Error(evoData?.response?.message?.[0] || evoData?.message || 'Falha no envio');
+            throw new Error(textoErro(evoData, 'Falha no envio'));
           }
 
           await serviceClient
@@ -310,15 +342,39 @@ Deno.serve(async (req) => {
 
           enviados++;
         } catch (err) {
-          await serviceClient
-            .from('whatsapp_campanha_destinatarios')
-            .update({ status: 'erro', erro_detalhe: String(err) })
-            .eq('id', destinatario.id);
-          erros++;
+          const detalhe = String(err);
+          if (erroDeConexao(detalhe)) {
+            // Número desconectado: não gasta o contato, devolve para a fila (feito depois do lote).
+            falhasDeConexao.push(destinatario.id);
+          } else {
+            await serviceClient
+              .from('whatsapp_campanha_destinatarios')
+              .update({ status: 'erro', erro_detalhe: detalhe })
+              .eq('id', destinatario.id);
+            erros++;
+          }
         }
 
         if (intervaloMs > 0) {
           await aguardar(intervaloMs + Math.floor(Math.random() * 1000));
+        }
+      }
+
+      // Falha de conexão: devolve esses contatos para a fila e pausa a campanha (evita queimar a lista inteira).
+      if (falhasDeConexao.length > 0) {
+        await serviceClient
+          .from('whatsapp_campanha_destinatarios')
+          .update({ status: 'pendente', erro_detalhe: null })
+          .in('id', falhasDeConexao);
+        if (enviados === 0) {
+          await serviceClient
+            .from('whatsapp_campanhas')
+            .update({ status: 'pausada' })
+            .eq('id', campanha.id)
+            .eq('status', 'em_andamento');
+          console.error('[campanha-processor] WhatsApp desconectado, campanha pausada:', campanha.id);
+          resultados[campanha.id] = { pausada: 'whatsapp desconectado' };
+          continue;
         }
       }
 

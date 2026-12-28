@@ -113,6 +113,10 @@ async function buscarTudo(montarConsulta) {
   return linhas;
 }
 
+// Mesmo limite da função campanha-processor: máximo de mensagens de campanha por dia, por segurança.
+const LIMITE_DIARIO = 150;
+const LIMITE_POR_MINUTO = 10;
+
 const STATUS_CAMPANHA = {
   rascunho: { label: 'Rascunho', className: 'bg-gray-200 text-gray-700' },
   em_andamento: { label: 'Em andamento', className: 'bg-emerald-600 text-white' },
@@ -803,15 +807,13 @@ export default function WhatsAppDisparosPage() {
     const minutos = Math.ceil(contatosImportados.length / mensagensPorMinuto);
     const ini = usarJanela ? paraMinutos(janelaInicio) : null;
     const fim = usarJanela ? paraMinutos(janelaFim) : null;
-    if (ini !== null && fim !== null && ini !== fim) {
-      const porDia = ini < fim ? fim - ini : 1440 - ini + fim;
-      const dias = Math.ceil(minutos / porDia);
-      return dias <= 1 ? `~${Math.floor(minutos / 60)}h ${minutos % 60}min, em 1 dia` : `~${dias} dias (${Math.round(porDia / 60 * 10) / 10}h de envio por dia)`;
-    }
+    const porDiaJanela = ini !== null && fim !== null && ini !== fim ? (ini < fim ? fim - ini : 1440 - ini + fim) : 1440;
+    // Em um dia cabem: o que a janela permite no ritmo escolhido, até o limite diário de segurança.
+    const porDiaMensagens = Math.min(LIMITE_DIARIO, porDiaJanela * mensagensPorMinuto);
+    const dias = Math.ceil(contatosImportados.length / porDiaMensagens);
+    if (dias > 1) return `~${dias} dias (até ${porDiaMensagens} mensagens por dia)`;
     if (minutos < 60) return `~${minutos} min`;
-    const horas = Math.floor(minutos / 60);
-    const restoMin = minutos % 60;
-    return `~${horas}h${restoMin > 0 ? ` ${restoMin}min` : ''}`;
+    return `~${Math.floor(minutos / 60)}h${minutos % 60 > 0 ? ` ${minutos % 60}min` : ''}`;
   }, [contatosImportados.length, mensagensPorMinuto, usarJanela, janelaInicio, janelaFim]);
 
   if (!empresaId) {
@@ -1308,17 +1310,17 @@ export default function WhatsAppDisparosPage() {
                       const texto = e.target.value.replace(/\D/g, '').slice(0, 2);
                       setTaxaTexto(texto);
                       const n = Number(texto);
-                      if (n >= 1) setMensagensPorMinuto(Math.min(30, n));
+                      if (n >= 1) setMensagensPorMinuto(Math.min(LIMITE_POR_MINUTO, n));
                     }}
                     onBlur={() => {
-                      const n = Math.max(1, Math.min(30, Number(taxaTexto) || mensagensPorMinuto || 1));
+                      const n = Math.max(1, Math.min(LIMITE_POR_MINUTO, Number(taxaTexto) || mensagensPorMinuto || 1));
                       setMensagensPorMinuto(n);
                       setTaxaTexto(String(n));
                     }}
                     className="bg-white text-gray-900 border-gray-300 w-32"
                   />
                   <p className="text-xs text-gray-500">
-                    Recomendado: entre 5 e 15 (para listas grandes, de 3 a 5). Valores altos aumentam o risco de bloqueio do número.
+                    Máximo de {LIMITE_POR_MINUTO} por minuto. Para listas grandes, de 2 a 4 por minuto é mais seguro.
                   </p>
                 </div>
 
@@ -1375,6 +1377,16 @@ export default function WhatsAppDisparosPage() {
                     </div>
                   </CardContent>
                 </Card>
+
+                <Alert className="border-amber-200 bg-amber-50">
+                  <AlertCircle className="h-4 w-4 text-amber-700" />
+                  <AlertDescription className="text-amber-900">
+                    Por segurança do número, o sistema envia no máximo {LIMITE_DIARIO} mensagens de campanha por dia
+                    {contatosImportados.length > LIMITE_DIARIO ? ` (esta campanha vai levar mais de um dia; o envio continua sozinho no dia seguinte)` : ''}.
+                    Disparo em massa para quem nunca falou com a loja pode fazer o WhatsApp restringir o número.
+                    {contatosImportados.length > LIMITE_DIARIO ? ' Prefira enviar só para clientes que já conversaram com vocês.' : ''}
+                  </AlertDescription>
+                </Alert>
 
                 <Alert className="border-gray-200 bg-gray-50">
                   <Clock className="h-4 w-4" />
