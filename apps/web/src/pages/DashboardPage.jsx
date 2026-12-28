@@ -30,6 +30,7 @@ export default function DashboardPage() {
   const [chartData, setChartData] = useState([]);
   const [rankingData, setRankingData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [alertasRefresh, setAlertasRefresh] = useState(0);
   const [error, setError] = useState(null);
 
   // Use callback for forced refresh
@@ -204,6 +205,7 @@ export default function DashboardPage() {
   };
 
   const forceRefresh = () => {
+    setAlertasRefresh((n) => n + 1);
     fetchDashboardData(filters.dataInicio, filters.dataFim, true);
   };
 
@@ -246,7 +248,7 @@ export default function DashboardPage() {
             </Button>
           </div>
 
-          <AlertasOperacionaisSection empresaId={empresaId} />
+          <AlertasOperacionaisSection empresaId={empresaId} refreshKey={alertasRefresh} />
 
           <div className="bg-white p-1 rounded-xl shadow-sm">
             <DashboardFilters onFilterChange={handleFilterChange} />
