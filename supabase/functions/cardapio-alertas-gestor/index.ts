@@ -168,20 +168,25 @@ Deno.serve(async (req) => {
         const limite = new Date(Date.now() - limiteMs).toISOString();
         const { data: parados } = await serviceClient
           .from('pedidos_cardapio')
-          .select('id, numero_pedido, status, created_at')
+          .select('id, numero_pedido, status, created_at, data_agendamento')
           .eq('empresa_id', empresa.id)
           .in('status', ['PENDENTE', 'CONFIRMADO', 'EM_PREPARO'])
           .not('arquivado', 'eq', true)
           .lt('created_at', limite)
           .is('alerta_atraso_enviado_em', null);
 
-        for (const p of parados || []) {
-          const minutos = Math.round((Date.now() - new Date(p.created_at).getTime()) / 60000);
+        // Pedido agendado conta o atraso a partir da data marcada, não de quando foi feito
+        // (um pedido de 31/12 feito hoje não está "parado").
+        const baseAtraso = (p: any) => new Date(p.data_agendamento || p.created_at).getTime();
+        const atrasados = (parados || []).filter((p: any) => baseAtraso(p) < Date.now() - limiteMs);
+
+        for (const p of atrasados) {
+          const minutos = Math.round((Date.now() - baseAtraso(p)) / 60000);
           const texto = `⚠️ Pedido #${p.numero_pedido} parado em "${p.status}" há ${minutos} min (previsto: ${tempoPreparo} min)`;
           await disparar(serviceClient, empresa.id, cfg, texto, `Pedido atrasado — ${empresa.nome}`);
           await serviceClient.from('pedidos_cardapio').update({ alerta_atraso_enviado_em: new Date().toISOString() }).eq('id', p.id);
         }
-        resumoExecucao.pedidos_parados_alertados = (parados || []).length;
+        resumoExecucao.pedidos_parados_alertados = atrasados.length;
       }
 
       // --- Erro fiscal na NFC-e ---
