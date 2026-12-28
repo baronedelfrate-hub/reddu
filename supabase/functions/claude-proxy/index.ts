@@ -1,6 +1,7 @@
 
 import { corsHeaders } from "./cors.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { registrarUsoClaude, checarErroClaude } from '../_shared/claude_uso.ts';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -68,10 +69,12 @@ Deno.serve(async (req) => {
     if (!anthropicResponse.ok) {
       const errorData = await anthropicResponse.text();
       console.error("Anthropic API error:", errorData);
+      await checarErroClaude(anthropicResponse.status, errorData);
       return json({ error: 'Anthropic API request failed', details: errorData }, 500);
     }
 
     const data = await anthropicResponse.json();
+    await registrarUsoClaude('claude-proxy', 'claude-haiku-4-5-20251001', data?.usage);
 
     return json(data, 200);
 

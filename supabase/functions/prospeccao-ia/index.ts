@@ -16,6 +16,7 @@
 // Deploy: "Verify JWT" LIGADO. Secret: ANTHROPIC_API_KEY.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
+import { registrarUsoClaude, checarErroClaude } from '../_shared/claude_uso.ts';
 import {
   aplicarProtecoes, classificarRegra, etapaAvanca, extrairDecisao, montarSistema,
   RESPOSTA_NAO_CONTATAR, RESPOSTA_SEM_INTERESSE, ETAPA_POR_INTENCAO, type Contexto, type Etapa,
@@ -119,10 +120,13 @@ async function tratar(req: Request) {
       signal: AbortSignal.timeout(20000),
     });
     if (!resp.ok) {
-      console.error('[prospeccao-ia] erro da API:', resp.status, (await resp.text()).slice(0, 300));
+      const corpoErro = await resp.text();
+      console.error('[prospeccao-ia] erro da API:', resp.status, corpoErro.slice(0, 300));
+      await checarErroClaude(resp.status, corpoErro);
       throw new ErroHttp(502, 'A IA não respondeu agora. Tente de novo em instantes.');
     }
     const dados = await resp.json();
+    await registrarUsoClaude('prospeccao-ia', MODELO, dados?.usage);
     const saida = (dados?.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     const decisao = extrairDecisao(saida);
     if (!decisao) throw new ErroHttp(502, 'A IA devolveu uma resposta inválida. Tente de novo.');
