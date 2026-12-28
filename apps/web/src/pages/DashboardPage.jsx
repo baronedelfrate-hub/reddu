@@ -11,6 +11,7 @@ import { LayoutDashboard, RefreshCw } from 'lucide-react';
 import NewMetricsCards from '@/components/dashboard/NewMetricsCards';
 import { Button } from '@/components/ui/button';
 import DesempenhoPeriodoSection from '@/components/dashboard/DesempenhoPeriodoSection';
+import FaturamentoDiarioSection from '@/components/dashboard/FaturamentoDiarioSection';
 import VendasEProdutosSection from '@/components/dashboard/VendasEProdutosSection';
 import EstoqueSection from '@/components/dashboard/EstoqueSection';
 import { useDesempenhoFinanceiro } from '@/hooks/useDesempenhoFinanceiro';
@@ -291,6 +292,8 @@ export default function DashboardPage() {
             unidadesAnterior={unidadesAnterior}
             isLoadingUnidades={isLoading}
           />
+
+          <FaturamentoDiarioSection filters={filters} fin={fin} carregando={carregandoFin} />
 
           <VendasEProdutosSection
             fin={fin}
