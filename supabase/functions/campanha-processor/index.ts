@@ -52,6 +52,15 @@ function normalizarNumeroBR(valor: string): string {
   return digits;
 }
 
+// A imagem da campanha precisa ser um arquivo público do bucket whatsapp-media, na pasta da empresa.
+function imagemPermitida(url: unknown, supabaseUrl: string, empresaId: string): boolean {
+  if (typeof url !== 'string' || !url) return false;
+  const prefixo = `${supabaseUrl.replace(/\/+$/, '')}/storage/v1/object/public/whatsapp-media/${empresaId}/`;
+  if (!url.startsWith(prefixo)) return false;
+  const resto = url.slice(prefixo.length);
+  return resto.length > 0 && !/(^|\/)\.\.(\/|$)/.test(resto) && !/%2e%2e|%2f|%5c/i.test(resto);
+}
+
 Deno.serve(async (req) => {
   try {
     const cronSecret = Deno.env.get('WHATSAPP_CAMPAIGN_CRON_SECRET');
@@ -140,14 +149,27 @@ Deno.serve(async (req) => {
         const texto = resolverMensagem(campanha.mensagem_template, destinatario.nome, destinatario.variaveis);
 
         try {
-          const evoResponse = await fetch(
-            `${config.base_url.replace(/\/+$/, '')}/message/sendText/${encodeURIComponent(config.instance_name)}`,
-            {
-              method: 'POST',
-              headers: { apikey: evolutionApiKey, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ number: numeroLimpo, text: texto }),
-            }
-          );
+          // Campanha com imagem: envia a foto com a mensagem como legenda. Só aceita arquivos
+          // do próprio bucket da empresa (mesma regra do envio manual).
+          const imagemUrl = imagemPermitida(campanha.imagem_url, supabaseUrl, campanha.empresa_id) ? campanha.imagem_url : null;
+          if (campanha.imagem_url && !imagemUrl) throw new Error('Imagem da campanha inválida.');
+          const evoResponse = imagemUrl
+            ? await fetch(
+              `${config.base_url.replace(/\/+$/, '')}/message/sendMedia/${encodeURIComponent(config.instance_name)}`,
+              {
+                method: 'POST',
+                headers: { apikey: evolutionApiKey, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ number: numeroLimpo, mediatype: 'image', media: imagemUrl, caption: texto }),
+              }
+            )
+            : await fetch(
+              `${config.base_url.replace(/\/+$/, '')}/message/sendText/${encodeURIComponent(config.instance_name)}`,
+              {
+                method: 'POST',
+                headers: { apikey: evolutionApiKey, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ number: numeroLimpo, text: texto }),
+              }
+            );
           const evoData = await evoResponse.json().catch(() => ({}));
 
           if (!evoResponse.ok) {
@@ -220,8 +242,9 @@ Deno.serve(async (req) => {
               evolution_message_id: evoData?.key?.id ?? null,
               from_me: true,
               origem: 'campanha',
-              tipo: 'text',
+              tipo: imagemUrl ? 'image' : 'text',
               conteudo: texto,
+              ...(imagemUrl ? { media_url: imagemUrl } : {}),
               status: 'enviado',
               timestamp_mensagem: new Date().toISOString(),
             });

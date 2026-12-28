@@ -63,6 +63,7 @@ import {
   MoreVertical,
   Archive,
   ArchiveRestore,
+  ImagePlus,
 } from 'lucide-react';
 
 const STATUS_CAMPANHA = {
@@ -131,6 +132,8 @@ export default function WhatsAppDisparosPage() {
   const [etapa, setEtapa] = useState(1);
   const [nomeCampanha, setNomeCampanha] = useState('');
   const [mensagemTemplate, setMensagemTemplate] = useState('');
+  const [imagemArquivo, setImagemArquivo] = useState(null);
+  const [imagemPreview, setImagemPreview] = useState(null);
   const [mensagensPorMinuto, setMensagensPorMinuto] = useState(8);
   const [contatosImportados, setContatosImportados] = useState([]);
   const [colunasDetectadas, setColunasDetectadas] = useState([]);
@@ -207,6 +210,8 @@ export default function WhatsAppDisparosPage() {
     setEtapa(1);
     setNomeCampanha('');
     setMensagemTemplate('');
+    setImagemArquivo(null);
+    setImagemPreview(null);
     setMensagensPorMinuto(8);
     setContatosImportados([]);
     setColunasDetectadas([]);
@@ -396,17 +401,50 @@ export default function WhatsAppDisparosPage() {
     setAgendaAberta(false);
   };
 
+  const escolherImagem = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      toast({ title: 'Formato não aceito', description: 'Use uma imagem JPG, PNG ou WEBP.', variant: 'destructive' });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: 'Imagem muito grande', description: 'O limite é 5 MB.', variant: 'destructive' });
+      return;
+    }
+    setImagemArquivo(file);
+    setImagemPreview(URL.createObjectURL(file));
+  };
+
+  const removerImagem = () => {
+    setImagemArquivo(null);
+    setImagemPreview(null);
+  };
+
   const handleCriarCampanha = async (statusInicial) => {
     if (!nomeCampanha.trim() || !mensagemTemplate.trim() || contatosImportados.length === 0) return;
 
     setIsSalvandoCampanha(true);
     try {
+      let imagemUrl = null;
+      if (imagemArquivo) {
+        const nomeSeguro = imagemArquivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const path = `${empresaId}/campanhas/${Date.now()}-${nomeSeguro}`;
+        const { error: uploadError } = await supabase.storage
+          .from('whatsapp-media')
+          .upload(path, imagemArquivo, { contentType: imagemArquivo.type });
+        if (uploadError) throw uploadError;
+        imagemUrl = supabase.storage.from('whatsapp-media').getPublicUrl(path).data.publicUrl;
+      }
+
       const { data: campanha, error: campanhaError } = await supabase
         .from('whatsapp_campanhas')
         .insert({
           empresa_id: empresaId,
           nome: nomeCampanha.trim(),
           mensagem_template: mensagemTemplate.trim(),
+          imagem_url: imagemUrl,
           mensagens_por_minuto: mensagensPorMinuto,
           status: statusInicial,
           total_contatos: contatosImportados.length,
@@ -1015,6 +1053,26 @@ export default function WhatsAppDisparosPage() {
                   />
                 </div>
 
+                <div className="space-y-2">
+                  <Label className="text-gray-900 font-medium">Imagem (opcional)</Label>
+                  {imagemPreview ? (
+                    <div className="flex items-start gap-3">
+                      <img src={imagemPreview} alt="Imagem da campanha" className="h-32 w-auto rounded-lg border border-gray-200 object-contain bg-gray-50" />
+                      <Button type="button" variant="outline" size="sm" onClick={removerImagem}>
+                        <X className="h-4 w-4 mr-1" /> Remover
+                      </Button>
+                    </div>
+                  ) : (
+                    <label className="inline-flex items-center gap-2 cursor-pointer rounded-md border border-dashed border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                      <ImagePlus className="h-4 w-4" /> Escolher imagem (JPG, PNG ou WEBP, até 5 MB)
+                      <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={escolherImagem} />
+                    </label>
+                  )}
+                  <p className="text-xs text-gray-500">
+                    Com imagem, a mensagem acima vai como legenda da foto, para todos os contatos.
+                  </p>
+                </div>
+
                 {variaveisNaoEncontradas.length > 0 && (
                   <Alert variant="destructive" className="border-amber-300 bg-amber-50 text-amber-900">
                     <AlertDescription>
@@ -1030,6 +1088,7 @@ export default function WhatsAppDisparosPage() {
                     <p className="text-xs font-medium text-gray-500 mb-1">
                       Prévia (contato: {contatosImportados[0].nome || contatosImportados[0].telefone})
                     </p>
+                    {imagemPreview && <img src={imagemPreview} alt="" className="h-24 w-auto rounded mb-2 border border-gray-200" />}
                     <p className="text-sm text-gray-800 whitespace-pre-wrap">{mensagemPreview}</p>
                   </div>
                 )}
