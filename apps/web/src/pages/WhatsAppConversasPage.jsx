@@ -62,6 +62,7 @@ import {
   RefreshCw,
   Bot,
   UserCheck,
+  ExternalLink,
 } from 'lucide-react';
 import AvatarContato from '@/components/whatsapp/AvatarContato';
 import MontarPedidoConversa from '@/components/whatsapp/MontarPedidoConversa';
@@ -824,14 +825,29 @@ export default function WhatsAppConversasPage() {
 
       <DashboardLayout>
         <div className="space-y-4">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-2">
-              <MessageCircle className="h-7 w-7 text-primary" />
-              Conversas
-            </h1>
-            <p className="text-gray-600 mt-1">
-              Converse com seus clientes em tempo real, direto pelo WhatsApp conectado.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-2">
+                <MessageCircle className="h-7 w-7 text-primary" />
+                Conversas
+              </h1>
+              <p className="text-gray-600 mt-1">
+                Converse com seus clientes em tempo real, direto pelo WhatsApp conectado.
+              </p>
+            </div>
+            {/* O WhatsApp Web não pode ser exibido dentro de outra página (ele bloqueia); abre em outra aba.
+                Quem responde por lá continua aparecendo aqui e o robô fica quieto na conversa. */}
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-2 border-green-600 text-green-700 hover:bg-green-50"
+              onClick={() => window.open('https://web.whatsapp.com', 'whatsapp-web')}
+              title="Abre o WhatsApp Web em outra aba. As mensagens também aparecem aqui."
+              data-testid="abrir-whatsapp-web"
+            >
+              <ExternalLink className="h-4 w-4" />
+              Abrir WhatsApp Web
+            </Button>
           </div>
 
           <div className="bg-white rounded-lg shadow border border-gray-200 overflow-hidden" style={{ height: 'calc(100vh - 200px)', minHeight: 520 }}>
