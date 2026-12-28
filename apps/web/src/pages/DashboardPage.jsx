@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Helmet } from 'react-helmet';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/customSupabaseClient';
@@ -13,6 +13,8 @@ import { initializeDefaultLocais } from '@/lib/initializeDefaultLocais';
 import { LayoutDashboard, Activity, TrendingUp, RefreshCw, DollarSign } from 'lucide-react';
 import NewMetricsCards from '@/components/dashboard/NewMetricsCards';
 import { Button } from '@/components/ui/button';
+import DesempenhoPeriodoSection from '@/components/dashboard/DesempenhoPeriodoSection';
+import { periodoAnterior } from '@/utils/periodoAnterior';
 
 export default function DashboardPage() {
   const { empresaId } = useAuth();
@@ -26,12 +28,114 @@ export default function DashboardPage() {
     dataFim: formatDate(today)
   });
 
+  // Período padrão (mês atual) — também usado para preencher os campos de filtro.
+  const filtrosPadrao = useRef(filters).current;
+
   const [summaryData, setSummaryData] = useState(null);
   const [chartData, setChartData] = useState([]);
   const [rankingData, setRankingData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [unidadesAnterior, setUnidadesAnterior] = useState(null);
   const [alertasRefresh, setAlertasRefresh] = useState(0);
   const [error, setError] = useState(null);
+
+  // Totais de unidades (produzido / vendido) e ranking por produto de um período.
+  // Usado para o período selecionado e para o período anterior (comparação).
+  const carregarUnidades = useCallback(async (dataInicio, dataFim) => {
+    const { data: rankData, error: rankError } = await supabase
+      .from('dashboard_ranking_produtos')
+      .select('*')
+      .eq('empresa_id', empresaId)
+      .gte('data_referencia', dataInicio)
+      .lte('data_referencia', dataFim);
+
+    if (rankError) throw rankError;
+
+    const { data: activeLotes, error: activeLotesError } = await supabase
+      .from('lotes')
+      .select('produto_id, quantidade')
+      .eq('empresa_id', empresaId)
+      .eq('ativo', true)
+      .eq('lote_devolvido', false);
+
+    if (activeLotesError) throw activeLotesError;
+
+    const activeStockMap = {};
+    (activeLotes || []).forEach(l => {
+      activeStockMap[l.produto_id] = (activeStockMap[l.produto_id] || 0) + (l.quantidade || 0);
+    });
+
+    const productMap = {};
+    let totalProd = 0;
+    let totalVend = 0;
+
+    (rankData || []).forEach(row => {
+      const pid = row.produto_id;
+      if (!productMap[pid]) {
+        productMap[pid] = {
+          produto_id: pid,
+          produto_nome: row.produto_nome,
+          quantidade_produzida: 0,
+          quantidade_vendida: 0,
+          estoque_atual: activeStockMap[pid] || 0
+        };
+      }
+      productMap[pid].quantidade_produzida += Number(row.quantidade_produzida || 0);
+      productMap[pid].quantidade_vendida += Number(row.quantidade_vendida || 0);
+      
+      totalProd += Number(row.quantidade_produzida || 0);
+      totalVend += Number(row.quantidade_vendida || 0);
+    });
+
+    // Complemento: vendas de mercado (bandeja) via movimentações reais —
+    // a view de ranking pode não estar cobrindo esse canal (mesmo padrão
+    // de bug já encontrado na Taxa de Conversão). Respeita a mesma regra
+    // de baixa do Consignado usada no resto do sistema.
+    const { data: locaisMercadoRanking } = await supabase
+      .from('locais').select('id, modelo_negocio').eq('empresa_id', empresaId).eq('tipo', 'Mercado');
+    const modeloNegocioPorLocalId = {};
+    (locaisMercadoRanking || []).forEach(l => { modeloNegocioPorLocalId[l.id] = l.modelo_negocio; });
+
+    const { data: movsMercado, error: movsMercadoError } = await supabase
+      .from('movimentacoes')
+      .select('produto_id, quantidade, local_origem_id, venda_id, produtos(nome)')
+      .eq('empresa_id', empresaId)
+      .eq('tipo', 'venda_mercado')
+      .gte('data_movimentacao', `${dataInicio}T00:00:00`)
+      .lte('data_movimentacao', `${dataFim}T23:59:59`);
+
+    if (movsMercadoError) throw movsMercadoError;
+
+    const vendaIdsMercado = [...new Set((movsMercado || []).map(m => m.venda_id).filter(Boolean))];
+    let baixadoMapRanking = {};
+    if (vendaIdsMercado.length > 0) {
+      const { data: vendasBaixaRanking } = await supabase.from('vendas').select('id, financeiro_baixado').in('id', vendaIdsMercado);
+      (vendasBaixaRanking || []).forEach(v => { baixadoMapRanking[v.id] = v.financeiro_baixado; });
+    }
+
+    (movsMercado || []).forEach(mov => {
+      const modelo = modeloNegocioPorLocalId[mov.local_origem_id];
+      const jaConta = modelo !== 'consignado' || (mov.venda_id && baixadoMapRanking[mov.venda_id]);
+      if (!jaConta) return;
+
+      const pid = mov.produto_id;
+      if (!productMap[pid]) {
+        productMap[pid] = {
+          produto_id: pid,
+          produto_nome: mov.produtos?.nome || 'Produto',
+          quantidade_produzida: 0,
+          quantidade_vendida: 0,
+          estoque_atual: activeStockMap[pid] || 0
+        };
+      }
+      const qtd = Number(mov.quantidade || 0);
+      productMap[pid].quantidade_vendida += qtd;
+      totalVend += qtd;
+    });
+
+    const aggregatedRanking = Object.values(productMap).sort((a, b) => b.quantidade_vendida - a.quantidade_vendida);
+    return { aggregatedRanking, totalProd, totalVend };
+  }, [empresaId]);
 
   // Use callback for forced refresh
   const fetchDashboardData = useCallback(async (dataInicio, dataFim, forceRefresh = false) => {
@@ -53,99 +157,19 @@ export default function DashboardPage() {
       if (dailyError) throw dailyError;
       setChartData(dailyData || []);
 
-      const { data: rankData, error: rankError } = await supabase
-        .from('dashboard_ranking_produtos')
-        .select('*')
-        .eq('empresa_id', empresaId)
-        .gte('data_referencia', dataInicio)
-        .lte('data_referencia', dataFim);
-
-      if (rankError) throw rankError;
-
-      const { data: activeLotes, error: activeLotesError } = await supabase
-        .from('lotes')
-        .select('produto_id, quantidade')
-        .eq('empresa_id', empresaId)
-        .eq('ativo', true)
-        .eq('lote_devolvido', false);
-
-      if (activeLotesError) throw activeLotesError;
-
-      const activeStockMap = {};
-      (activeLotes || []).forEach(l => {
-        activeStockMap[l.produto_id] = (activeStockMap[l.produto_id] || 0) + (l.quantidade || 0);
-      });
-
-      const productMap = {};
-      let totalProd = 0;
-      let totalVend = 0;
-
-      (rankData || []).forEach(row => {
-        const pid = row.produto_id;
-        if (!productMap[pid]) {
-          productMap[pid] = {
-            produto_id: pid,
-            produto_nome: row.produto_nome,
-            quantidade_produzida: 0,
-            quantidade_vendida: 0,
-            estoque_atual: activeStockMap[pid] || 0
-          };
-        }
-        productMap[pid].quantidade_produzida += Number(row.quantidade_produzida || 0);
-        productMap[pid].quantidade_vendida += Number(row.quantidade_vendida || 0);
-        
-        totalProd += Number(row.quantidade_produzida || 0);
-        totalVend += Number(row.quantidade_vendida || 0);
-      });
-
-      // Complemento: vendas de mercado (bandeja) via movimentações reais —
-      // a view de ranking pode não estar cobrindo esse canal (mesmo padrão
-      // de bug já encontrado na Taxa de Conversão). Respeita a mesma regra
-      // de baixa do Consignado usada no resto do sistema.
-      const { data: locaisMercadoRanking } = await supabase
-        .from('locais').select('id, modelo_negocio').eq('empresa_id', empresaId).eq('tipo', 'Mercado');
-      const modeloNegocioPorLocalId = {};
-      (locaisMercadoRanking || []).forEach(l => { modeloNegocioPorLocalId[l.id] = l.modelo_negocio; });
-
-      const { data: movsMercado, error: movsMercadoError } = await supabase
-        .from('movimentacoes')
-        .select('produto_id, quantidade, local_origem_id, venda_id, produtos(nome)')
-        .eq('empresa_id', empresaId)
-        .eq('tipo', 'venda_mercado')
-        .gte('data_movimentacao', `${dataInicio}T00:00:00`)
-        .lte('data_movimentacao', `${dataFim}T23:59:59`);
-
-      if (movsMercadoError) throw movsMercadoError;
-
-      const vendaIdsMercado = [...new Set((movsMercado || []).map(m => m.venda_id).filter(Boolean))];
-      let baixadoMapRanking = {};
-      if (vendaIdsMercado.length > 0) {
-        const { data: vendasBaixaRanking } = await supabase.from('vendas').select('id, financeiro_baixado').in('id', vendaIdsMercado);
-        (vendasBaixaRanking || []).forEach(v => { baixadoMapRanking[v.id] = v.financeiro_baixado; });
-      }
-
-      (movsMercado || []).forEach(mov => {
-        const modelo = modeloNegocioPorLocalId[mov.local_origem_id];
-        const jaConta = modelo !== 'consignado' || (mov.venda_id && baixadoMapRanking[mov.venda_id]);
-        if (!jaConta) return;
-
-        const pid = mov.produto_id;
-        if (!productMap[pid]) {
-          productMap[pid] = {
-            produto_id: pid,
-            produto_nome: mov.produtos?.nome || 'Produto',
-            quantidade_produzida: 0,
-            quantidade_vendida: 0,
-            estoque_atual: activeStockMap[pid] || 0
-          };
-        }
-        const qtd = Number(mov.quantidade || 0);
-        productMap[pid].quantidade_vendida += qtd;
-        totalVend += qtd;
-      });
-
-      const aggregatedRanking = Object.values(productMap).sort((a, b) => b.quantidade_vendida - a.quantidade_vendida);
+      const { aggregatedRanking, totalProd, totalVend } = await carregarUnidades(dataInicio, dataFim);
       setRankingData(aggregatedRanking);
+
+      // Período anterior (mesmo tamanho) só para comparação — se falhar, o
+      // restante do dashboard continua normal e a comparação some.
+      try {
+        const ant = periodoAnterior(dataInicio, dataFim);
+        const { totalProd: prodAnt, totalVend: vendAnt } = await carregarUnidades(ant.dataInicio, ant.dataFim);
+        setUnidadesAnterior({ produzido: prodAnt, vendido: vendAnt });
+      } catch (errAnt) {
+        console.error('Erro ao carregar período anterior (unidades):', errAnt);
+        setUnidadesAnterior(null);
+      }
 
       let prodMaisVendido = null;
       let maxVendas = -1;
@@ -178,7 +202,7 @@ export default function DashboardPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [empresaId]);
+  }, [empresaId, carregarUnidades]);
 
   useEffect(() => {
     if (empresaId) {
@@ -251,8 +275,18 @@ export default function DashboardPage() {
           <AlertasOperacionaisSection empresaId={empresaId} refreshKey={alertasRefresh} />
 
           <div className="bg-white p-1 rounded-xl shadow-sm">
-            <DashboardFilters onFilterChange={handleFilterChange} />
+            <DashboardFilters onFilterChange={handleFilterChange} initialFilters={filtrosPadrao} />
           </div>
+
+          <DesempenhoPeriodoSection
+            empresaId={empresaId}
+            filters={filters}
+            summaryData={summaryData}
+            rankingData={rankingData}
+            unidadesAnterior={unidadesAnterior}
+            isLoadingUnidades={isLoading}
+            refreshKey={alertasRefresh}
+          />
 
           <section className="bg-slate-50 border border-slate-200 rounded-2xl p-6 shadow-inner">
             <div className="flex items-center gap-2 mb-6 border-b border-slate-200 pb-4">
@@ -267,7 +301,6 @@ export default function DashboardPage() {
               data={summaryData} 
               isLoading={isLoading} 
               error={error} 
-              rankingData={rankingData}
             />
             
             <ProductRankingTable 
