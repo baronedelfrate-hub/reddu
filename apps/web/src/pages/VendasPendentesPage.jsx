@@ -90,6 +90,33 @@ export default function VendasPendentesPage() {
         });
       }
 
+      // Pedidos do cardápio digital: número do pedido e, enquanto o pedido
+      // ainda não gerou movimentações (ex.: agendado, aguardando produção),
+      // a única fonte dos itens (o valor oficial é o da venda).
+      const idsCardapio = (vendasData || []).filter(v => v.canal_venda === 'CARDAPIO_DIGITAL').map(v => v.id);
+      const pedidoPorVenda = {};
+      const itensPedidoPorPedido = {};
+      if (idsCardapio.length > 0) {
+        const { data: pedidos, error: pedErr } = await supabase
+          .from('pedidos_cardapio')
+          .select('id, venda_id, numero_pedido, taxa_entrega')
+          .in('venda_id', idsCardapio)
+          .eq('empresa_id', empresaId);
+        if (pedErr) throw pedErr;
+        (pedidos || []).forEach(p => { pedidoPorVenda[p.venda_id] = p; });
+        const idsPedidos = (pedidos || []).map(p => p.id);
+        if (idsPedidos.length > 0) {
+          const { data: itensPedido, error: itensErr } = await supabase
+            .from('pedidos_cardapio_itens')
+            .select('id, pedido_id, nome_item, quantidade, preco_unitario, subtotal, produto_id')
+            .in('pedido_id', idsPedidos);
+          if (itensErr) throw itensErr;
+          (itensPedido || []).forEach(i => {
+            (itensPedidoPorPedido[i.pedido_id] = itensPedidoPorPedido[i.pedido_id] || []).push(i);
+          });
+        }
+      }
+
       const vendasComItens = await Promise.all(
         (vendasData || []).map(async (venda) => {
           const { data: movimentacoes, error: movError } = await supabase
@@ -121,9 +148,41 @@ export default function VendasPendentesPage() {
             .eq('venda_id', venda.id)
             .order('data_movimentacao', { ascending: true });
 
+          const pedidoCardapio = pedidoPorVenda[venda.id] || null;
+
           if (movError) {
             console.error('[VendasPendentesPage] Error fetching movimentacoes:', movError);
-            return { ...venda, itens: [] };
+            return { ...venda, itens: [], numero_pedido: pedidoCardapio?.numero_pedido ?? null };
+          }
+
+          // Pedido do cardápio sem movimentações: mostra os itens do pedido e
+          // mantém o valor oficial da venda (antes aparecia R$ 0,00).
+          if ((movimentacoes || []).length === 0 && pedidoCardapio) {
+            const itensPedido = itensPedidoPorPedido[pedidoCardapio.id] || [];
+            const taxa = Number(pedidoCardapio.taxa_entrega || 0);
+            const itensSintese = itensPedido.map(i => ({
+              id: i.id,
+              quantidade: i.quantidade,
+              valor_unitario: i.preco_unitario,
+              produtos: { nome: i.nome_item },
+            }));
+            if (taxa > 0) {
+              itensSintese.push({ id: `taxa-${pedidoCardapio.id}`, tipo_item: 'TAXA', quantidade: 1, valor_unitario: taxa, produtos: { nome: 'TAXA ENTREGA' } });
+            }
+            const subtotalItens = itensPedido.reduce((sum, i) => sum + Number(i.subtotal || 0), 0);
+            const descontoPedido = Math.max(0, subtotalItens + taxa - Number(venda.total_final || 0));
+            return {
+              ...venda,
+              venda_id: venda.id,
+              data_movimentacao: venda.data_venda || venda.created_at,
+              itens: itensSintese,
+              subtotal: subtotalItens,
+              desconto: descontoPedido,
+              descontoValor: descontoPedido,
+              taxaMotoboy: taxa,
+              total_oficial: Number(venda.total_final || 0),
+              numero_pedido: pedidoCardapio.numero_pedido ?? null,
+            };
           }
 
           // Calculate subtotal from movimentacoes (for display/verification only)
@@ -215,6 +274,7 @@ export default function VendasPendentesPage() {
             desconto: descontoFinal, // CRITICAL: Calculated from movimentacoes
             descontoValor: descontoFinal, // Keep for compatibility
             taxaMotoboy: taxaMotoboy,
+            numero_pedido: pedidoCardapio?.numero_pedido ?? null,
           };
         })
       );

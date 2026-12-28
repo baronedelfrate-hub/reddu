@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
-import { ChevronDown, ChevronRight, Download, Store, Smartphone, User, ShoppingCart, HelpCircle, CheckCircle2, MinusCircle } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Store, Smartphone, User, ShoppingCart, HelpCircle, CheckCircle2, MinusCircle, UtensilsCrossed } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import * as XLSX from 'xlsx';
 import { Badge } from '@/components/ui/badge';
@@ -159,9 +159,10 @@ export default function RelatorioVendasPendentesTabela({
       }, 0);
 
       // CRITICAL FIX: Calculate total = subtotal - discount + tax
-      const totalCalculado = truncateToTwoDecimals(
-        Math.max(0, subtotalCalculado - descontoValor + taxaMotoboy)
-      );
+      // Pedido sem movimentações (cardápio agendado): vale o total oficial da venda.
+      const totalCalculado = venda.total_oficial != null
+        ? Number(venda.total_oficial)
+        : truncateToTwoDecimals(Math.max(0, subtotalCalculado - descontoValor + taxaMotoboy));
 
       const orderData = {
         ...venda,
@@ -253,6 +254,7 @@ export default function RelatorioVendasPendentesTabela({
               'Cliente / Ref': client.name,
               'Data': formatDate(order.data),
               'Pedido ID': order.id?.split('-')[0] || order.id,
+              'Nº Pedido': order.numero_pedido ?? '',
               'Produto': item.produtos?.nome || item.produto_nome || item.nome || 'Desconhecido',
               'Qtd': qtd,
               'Valor Unitário': (isTaxa || isDesconto || !qtd) ? '' : vUnit,
@@ -307,6 +309,7 @@ export default function RelatorioVendasPendentesTabela({
 
   const getChannelIcon = (canal) => {
     const canalUpper = canal?.toUpperCase() || '';
+    if (canalUpper.includes('CARDAPIO')) return <UtensilsCrossed className="w-4 h-4 text-orange-600" />;
     if (canalUpper.includes('MERCADO')) return <ShoppingCart className="w-4 h-4 text-emerald-600" />;
     if (canalUpper.includes('APP')) return <Smartphone className="w-4 h-4 text-purple-600" />;
     if (canalUpper.includes('PDV')) return <Store className="w-4 h-4 text-blue-600" />;
@@ -356,6 +359,12 @@ export default function RelatorioVendasPendentesTabela({
                       </TableCell>
                       <TableCell className="flex items-center gap-2 font-semibold text-slate-700">
                         <User className="w-3 h-3 text-slate-400" /> {client.name}
+                        {(() => {
+                          const numeros = Object.values(client.orders).map(o => o.numero_pedido).filter(n => n != null);
+                          if (numeros.length === 0) return null;
+                          const lista = numeros.slice(0, 3).map(n => `#${n}`).join(', ') + (numeros.length > 3 ? ` +${numeros.length - 3}` : '');
+                          return <span className="text-xs font-bold text-orange-700 bg-orange-50 border border-orange-200 px-1.5 py-0.5 rounded">{lista}</span>;
+                        })()}
                       </TableCell>
                       <TableCell className="text-right text-slate-600">{client.count}</TableCell>
                       <TableCell className="text-right font-medium text-slate-800">{formatTruncatedCurrency(client.total)}</TableCell>
@@ -386,6 +395,7 @@ export default function RelatorioVendasPendentesTabela({
                             </TableCell>
                             <TableCell className="font-mono text-slate-500">
                               <div className="flex items-center gap-2 flex-wrap">
+                                {order.numero_pedido != null && <span className="text-orange-700 font-bold bg-orange-50 border border-orange-200 px-1.5 rounded">Pedido #{order.numero_pedido}</span>}
                                 <span>Data: {formatDate(order.data)} | ID: {order.id?.split('-')[0] || order.id} | Pag: {getPaymentMethodDisplay(order.forma_pagamento)}</span>
                                 {order.numero_pedido_app && <span className="text-indigo-600 font-semibold bg-indigo-50 px-1 rounded">APP: {order.numero_pedido_app}</span>}
                                 {shouldShowDesconto && (
