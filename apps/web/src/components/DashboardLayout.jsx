@@ -37,6 +37,29 @@ const ReddulIcon = ({ className }) => (
   </svg>
 );
 
+// Cache do controle de acesso e do logo. Cada tela monta o seu próprio
+// DashboardLayout, então sem cache a verificação de acesso (3 consultas ao
+// banco, em sequência) rodava a CADA navegação e segurava a tela por 2-3 s
+// em "Verificando acesso…". Com o cache a tela abre na hora e a verificação
+// é renovada em segundo plano (no máximo a cada 60 s); se uma permissão
+// mudou, a tela se ajusta sozinha assim que a renovação termina.
+const ACESSO_CACHE_CHAVE = 'reddu_acesso_cache_v1';
+const ACESSO_CACHE_VALIDADE_MS = 60 * 1000;
+let acessoCache = null; // { userId, isSuperAdmin, governadas: string[], liberadas: string[], em: number }
+let logoCache = { empresaId: null, url: null };
+
+const lerAcessoCache = (userId) => {
+  if (!userId) return null;
+  if (!acessoCache) {
+    try { acessoCache = JSON.parse(sessionStorage.getItem(ACESSO_CACHE_CHAVE) || 'null'); } catch { acessoCache = null; }
+  }
+  return acessoCache && acessoCache.userId === userId ? acessoCache : null;
+};
+const gravarAcessoCache = (dados) => {
+  acessoCache = dados;
+  try { sessionStorage.setItem(ACESSO_CACHE_CHAVE, JSON.stringify(dados)); } catch { /* sem sessionStorage: segue sem cache */ }
+};
+
 export default function DashboardLayout({ children }) {
   const { currentUser, empresaNome, empresaId, logout, isAdmin } = useAuth();
   const location = useLocation();
@@ -44,7 +67,7 @@ export default function DashboardLayout({ children }) {
   const { toast } = useToast();
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [empresaLogoUrl, setEmpresaLogoUrl] = useState(null);
+  const [empresaLogoUrl, setEmpresaLogoUrl] = useState(() => (logoCache.empresaId === empresaId ? logoCache.url : null));
   const sidebarNavRef = useRef(null);
   const sidebarMontadoEmRef = useRef(Date.now());
 
@@ -54,10 +77,10 @@ export default function DashboardLayout({ children }) {
   // fica liberado por padrão, "fail-open", pra nunca travar algo que eu
   // não tenha catalogado ainda). telasLiberadas = subconjunto que o perfil
   // do usuário logado realmente tem marcado.
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
-  const [telasLiberadas, setTelasLiberadas] = useState(() => new Set());
-  const [telasGovernadas, setTelasGovernadas] = useState(() => new Set());
-  const [carregandoAcesso, setCarregandoAcesso] = useState(true);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(() => !!lerAcessoCache(currentUser?.id)?.isSuperAdmin);
+  const [telasLiberadas, setTelasLiberadas] = useState(() => new Set(lerAcessoCache(currentUser?.id)?.liberadas || []));
+  const [telasGovernadas, setTelasGovernadas] = useState(() => new Set(lerAcessoCache(currentUser?.id)?.governadas || []));
+  const [carregandoAcesso, setCarregandoAcesso] = useState(() => !lerAcessoCache(currentUser?.id));
 
   useEffect(() => {
     let ativo = true;
@@ -71,6 +94,13 @@ export default function DashboardLayout({ children }) {
         return;
       }
 
+      // Cache ainda fresco: não precisa consultar de novo.
+      const emCache = lerAcessoCache(currentUser.id);
+      if (emCache && Date.now() - emCache.em < ACESSO_CACHE_VALIDADE_MS) {
+        if (ativo) setCarregandoAcesso(false);
+        return;
+      }
+
       const [{ data: usuarioData }, { data: todasTelas }] = await Promise.all([
         supabase.from('usuarios').select('is_super_admin, perfil_id').eq('id', currentUser.id).single(),
         supabase.from('telas').select('chave').eq('ativo', true),
@@ -81,16 +111,27 @@ export default function DashboardLayout({ children }) {
       setIsSuperAdmin(!!usuarioData?.is_super_admin);
       setTelasGovernadas(new Set((todasTelas || []).map((t) => t.chave)));
 
+      let liberadas = [];
       if (usuarioData?.perfil_id) {
         const { data: vinculos } = await supabase
           .from('perfil_telas')
           .select('telas(chave)')
           .eq('perfil_id', usuarioData.perfil_id);
-        if (ativo) {
-          setTelasLiberadas(new Set((vinculos || []).map((v) => v.telas?.chave).filter(Boolean)));
-        }
+        liberadas = (vinculos || []).map((v) => v.telas?.chave).filter(Boolean);
+        if (ativo) setTelasLiberadas(new Set(liberadas));
       } else if (ativo) {
         setTelasLiberadas(new Set());
+      }
+
+      // Só guarda em cache uma resposta completa (sem usuário = erro/transitório).
+      if (usuarioData) {
+        gravarAcessoCache({
+          userId: currentUser.id,
+          isSuperAdmin: !!usuarioData.is_super_admin,
+          governadas: (todasTelas || []).map((t) => t.chave),
+          liberadas,
+          em: Date.now(),
+        });
       }
 
       if (ativo) setCarregandoAcesso(false);
@@ -155,7 +196,10 @@ export default function DashboardLayout({ children }) {
           .select('logo_url')
           .eq('id', empresaId)
           .single();
-        if (!error && data) setEmpresaLogoUrl(data.logo_url);
+        if (!error && data) {
+          logoCache = { empresaId, url: data.logo_url };
+          setEmpresaLogoUrl(data.logo_url);
+        }
       } catch (err) {
         console.error("Erro ao buscar logo da empresa:", err);
       }
@@ -346,6 +390,8 @@ export default function DashboardLayout({ children }) {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
+      acessoCache = null;
+      try { sessionStorage.removeItem(ACESSO_CACHE_CHAVE); } catch { /* ignora */ }
       const { error } = await logout();
       if (error) throw error;
       toast({ title: 'Sessão encerrada', description: 'Você saiu da sua conta com sucesso.' });
