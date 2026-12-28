@@ -4,10 +4,10 @@ import AlertasEstoqueBaixoTabela from './AlertasEstoqueBaixoTabela';
 import AlertasLotesVencendoTabela from './AlertasLotesVencendoTabela';
 import AlertasLotesVencidosTabela from './AlertasLotesVencidosTabela';
 
-export default function AlertasTabelaDetalhada({ vencidos, vencendo, estoqueBaixo }) {
+export default function AlertasTabelaDetalhada({ vencidos, vencendo, estoqueBaixo, aba, onAbaChange }) {
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-      <Tabs defaultValue="vencidos" className="w-full">
+      <Tabs {...(aba ? { value: aba, onValueChange: onAbaChange } : { defaultValue: 'vencidos' })} className="w-full">
         <div className="px-6 pt-4 border-b border-gray-100">
           <TabsList className="grid w-full grid-cols-3 max-w-lg bg-gray-100/50 p-1 rounded-lg">
             <TabsTrigger 

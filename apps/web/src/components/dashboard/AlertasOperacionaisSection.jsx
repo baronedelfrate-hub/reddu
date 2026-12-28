@@ -1,11 +1,45 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/customSupabaseClient';
-import AlertasResumoCards from './AlertasResumoCards';
 import AlertasTabelaDetalhada from './AlertasTabelaDetalhada';
 import { Button } from '@/components/ui/button';
-import { Loader2, RefreshCw, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Loader2, RefreshCw, AlertTriangle, CheckCircle2, Clock, Package, DollarSign, X } from 'lucide-react';
 
-export default function AlertasOperacionaisSection({ empresaId }) {
+const formatBRL = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0);
+const plural = (n, um, varios) => (n === 1 ? um : varios);
+
+// Cor de cada cartão: colorido quando há algo a fazer, verde quando está tudo certo.
+const TONS = {
+  ok: { box: 'bg-green-50 hover:bg-green-100', title: 'text-green-800', num: 'text-green-900', action: 'text-green-800' },
+  vencido: { box: 'bg-red-50 hover:bg-red-100', title: 'text-red-800', num: 'text-red-900', action: 'text-red-800' },
+  vencendo: { box: 'bg-amber-50 hover:bg-amber-100', title: 'text-amber-800', num: 'text-amber-900', action: 'text-amber-800' },
+  estoque: { box: 'bg-orange-50 hover:bg-orange-100', title: 'text-orange-800', num: 'text-orange-900', action: 'text-orange-800' },
+  financeiro: { box: 'bg-violet-50 hover:bg-violet-100', title: 'text-violet-800', num: 'text-violet-900', action: 'text-violet-800' },
+};
+
+function CartaoAlerta({ titulo, icone: Icone, valor, tom, acao, onClick }) {
+  const t = valor > 0 ? TONS[tom] : TONS.ok;
+  const Ic = valor > 0 ? Icone : CheckCircle2;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex-1 min-w-[200px] text-left rounded-2xl p-4 min-h-[44px] transition-colors flex flex-col gap-1.5 ${t.box}`}
+    >
+      <span className={`flex items-center gap-2 text-sm font-semibold ${t.title}`}>
+        <Ic className="h-4 w-4" /> {titulo}
+      </span>
+      <span className={`text-4xl font-extrabold leading-none ${t.num}`}>{valor}</span>
+      <span className={`text-sm font-bold ${t.action}`}>{valor > 0 ? `${acao} →` : 'Tudo certo'}</span>
+    </button>
+  );
+}
+
+export default function AlertasOperacionaisSection({ empresaId, refreshKey = 0 }) {
+  const navigate = useNavigate();
+  const [detalheAberto, setDetalheAberto] = useState(false);
+  const [aba, setAba] = useState('vencendo');
+  const [financeiro, setFinanceiro] = useState({ total: 0, valor: null, maisAntiga: null });
   const [data, setData] = useState({
     vencidos: [],
     vencendo: [],
@@ -131,14 +165,22 @@ export default function AlertasOperacionaisSection({ empresaId }) {
       // Sort Vencendo by dias ASC (most urgent first)
       const vencendo = vencendoRaw.sort((a, b) => a.dias - b.dias);
 
-      // Vendas com pagamento pendente de baixa
-      const { count: financeiroPendenteCount, error: erroFinanceiro } = await supabase
+      // Vendas com pagamento pendente de baixa (a mais antiga é a mais urgente)
+      const { data: pendentes, count: financeiroPendenteCount, error: erroFinanceiro } = await supabase
         .from('vendas')
-        .select('id', { count: 'exact', head: true })
+        .select('id, total_final, cliente_referencia, canal_venda, data_venda', { count: 'exact' })
         .eq('empresa_id', empresaId)
         .eq('financeiro_baixado', false)
-        .neq('status', 'CANCELADO');
+        .neq('status', 'CANCELADO')
+        .order('data_venda', { ascending: true })
+        .limit(1000);
       if (erroFinanceiro) throw erroFinanceiro;
+      const listaPendentes = pendentes || [];
+      // O valor só é mostrado quando a lista veio inteira (senão a soma ficaria errada).
+      const valorPendente = listaPendentes.length === (financeiroPendenteCount || 0)
+        ? listaPendentes.reduce((soma, v) => soma + (Number(v.total_final) || 0), 0)
+        : null;
+      setFinanceiro({ total: financeiroPendenteCount || 0, valor: valorPendente, maisAntiga: listaPendentes[0] || null });
 
       setData({
         vencidos,
@@ -163,7 +205,12 @@ export default function AlertasOperacionaisSection({ empresaId }) {
   useEffect(() => {
     fetchAlertas();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [empresaId]);
+  }, [empresaId, refreshKey]);
+
+  const abrirDetalhe = (qual) => {
+    setAba(qual);
+    setDetalheAberto(true);
+  };
 
   if (isLoading) {
     return (
@@ -188,65 +235,92 @@ export default function AlertasOperacionaisSection({ empresaId }) {
     );
   }
 
-  const hasAlerts = data.totais.vencidos > 0 || data.totais.vencendo > 0 || data.totais.estoqueBaixo > 0 || data.totais.financeiroPendente > 0;
+  const t = data.totais;
+  const pontos = [t.vencidos, t.vencendo, t.estoqueBaixo, t.financeiroPendente].filter((n) => n > 0).length;
+  const hasAlerts = pontos > 0;
+
+  const v0 = data.vencidos[0];
+  const e0 = data.vencendo[0];
+  const b0 = data.estoqueBaixo[0];
+  const f0 = financeiro.maisAntiga;
+  const urgentes = [
+    v0 && { chave: 'vencido', rotulo: 'Vencido', cls: 'text-red-800 bg-red-50', titulo: `${v0.produtoNome} · lote ${v0.numeroLote}`, detalhe: `venceu há ${v0.dias} ${plural(v0.dias, 'dia', 'dias')} · ${v0.quantidade} un.`, onClick: () => abrirDetalhe('vencidos') },
+    e0 && { chave: 'vencendo', rotulo: 'Vencendo', cls: 'text-amber-800 bg-amber-50', titulo: `${e0.produtoNome} · lote ${e0.numeroLote}`, detalhe: `${e0.dias === 0 ? 'vence hoje' : `vence em ${e0.dias} ${plural(e0.dias, 'dia', 'dias')}`} · ${e0.quantidade} un.`, onClick: () => abrirDetalhe('vencendo') },
+    b0 && { chave: 'estoque', rotulo: 'Estoque', cls: 'text-orange-800 bg-orange-50', titulo: `${b0.produtoNome} · ${b0.localNome}`, detalhe: `${b0.quantidadeAtual} em estoque · mínimo ${b0.estoqueMinimo}`, onClick: () => abrirDetalhe('estoque') },
+    f0 && { chave: 'financeiro', rotulo: 'Financeiro', cls: 'text-violet-800 bg-violet-50', titulo: f0.cliente_referencia || f0.canal_venda || 'Venda sem cliente', detalhe: `${formatBRL(f0.total_final)} aguardando baixa`, onClick: () => navigate('/dashboard/relatorio-vendas-pendentes') },
+  ].filter(Boolean);
+
+  const subtitulo = hasAlerts
+    ? `${t.vencidos > 0 ? `${t.vencidos} ${plural(t.vencidos, 'lote vencido', 'lotes vencidos')}.` : 'Validade sob controle.'} ${pontos} ${plural(pontos, 'ponto esperando', 'pontos esperando')} você.`
+    : 'Nenhum lote vencido, prestes a vencer ou produto com estoque crítico no momento.';
 
   return (
-    <section className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-red-100 mb-8 relative overflow-hidden">
-      {/* Background decoration */}
-      <div className="absolute top-0 right-0 -mt-16 -mr-16 text-red-50 opacity-50 pointer-events-none">
-        <AlertTriangle className="h-64 w-64" />
+    <section className="bg-white rounded-2xl p-5 md:p-6 shadow-sm border border-gray-200 flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className={`p-2.5 rounded-xl ${hasAlerts ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>
+            {hasAlerts ? <AlertTriangle className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">{hasAlerts ? 'Precisa de atenção agora' : 'Tudo sob controle'}</h2>
+            <p className="text-sm text-gray-500">{subtitulo}</p>
+          </div>
+        </div>
+        {hasAlerts && (
+          <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full">
+            {pontos} {plural(pontos, 'alerta ativo', 'alertas ativos')}
+          </span>
+        )}
       </div>
 
-      <div className="relative z-10">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-red-100 text-red-600 rounded-xl shadow-sm">
-              <AlertTriangle className="h-7 w-7" />
-            </div>
-            <div>
-              <h2 className="text-2xl font-bold text-gray-900">Alertas Operacionais</h2>
-              <p className="text-gray-500 text-sm mt-1">Ações necessárias imediatas de estoque e validade</p>
-            </div>
-          </div>
-          <Button variant="outline" size="sm" onClick={fetchAlertas} className="text-gray-600 hover:text-gray-900 gap-2 border-gray-200 bg-white">
-            <RefreshCw className="h-4 w-4" /> Atualizar Dados
-          </Button>
+      <div className="flex flex-wrap gap-3">
+        <CartaoAlerta titulo="Vencidos" icone={AlertTriangle} valor={t.vencidos} tom="vencido" acao="Ver lotes" onClick={() => abrirDetalhe('vencidos')} />
+        <CartaoAlerta titulo="Vencendo em 7 dias" icone={Clock} valor={t.vencendo} tom="vencendo" acao="Ver lotes" onClick={() => abrirDetalhe('vencendo')} />
+        <CartaoAlerta titulo="Abaixo do estoque mínimo" icone={Package} valor={t.estoqueBaixo} tom="estoque" acao="Ver os mais críticos" onClick={() => abrirDetalhe('estoque')} />
+        <CartaoAlerta
+          titulo="Financeiro pendente"
+          icone={DollarSign}
+          valor={t.financeiroPendente}
+          tom="financeiro"
+          acao={financeiro.valor !== null ? `${formatBRL(financeiro.valor)} a receber` : 'Ver vendas'}
+          onClick={() => navigate('/dashboard/relatorio-vendas-pendentes')}
+        />
+      </div>
+
+      {urgentes.length > 0 && (
+        <div className="border-t border-gray-100 pt-4">
+          <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Os mais urgentes</p>
+          <ul className="divide-y divide-gray-100">
+            {urgentes.map((u) => (
+              <li key={u.chave}>
+                <button type="button" onClick={u.onClick} className="w-full text-left flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 min-h-[44px] hover:bg-gray-50 rounded-lg px-1">
+                  <span className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full w-24 text-center ${u.cls}`}>{u.rotulo}</span>
+                  <span className="flex-1 min-w-[200px] text-sm font-semibold text-gray-900">{u.titulo}</span>
+                  <span className="text-sm text-gray-500">{u.detalhe}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
+      )}
 
-        <div className="space-y-8">
-          {/* Synchronized Banner */}
-          {hasAlerts ? (
-            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 p-6 bg-orange-50 rounded-xl border border-orange-200 shadow-sm">
-              <div className="p-3 bg-orange-100 text-orange-600 rounded-full shrink-0">
-                <AlertTriangle className="h-8 w-8" />
-              </div>
-              <div className="text-center sm:text-left pt-1">
-                <h3 className="text-xl font-bold text-gray-900">Existem alertas operacionais que precisam de atenção.</h3>
-                <p className="text-gray-700 mt-1">Verifique os indicadores abaixo para mais detalhes.</p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 p-6 bg-green-50 rounded-xl border border-green-200 shadow-sm">
-              <div className="p-3 bg-green-100 text-green-600 rounded-full shrink-0">
-                <CheckCircle2 className="h-8 w-8" />
-              </div>
-              <div className="text-center sm:text-left pt-1">
-                <h3 className="text-xl font-bold text-green-800">Tudo sob controle!</h3>
-                <p className="text-green-700 mt-1">Nenhum lote vencido, prestes a vencer ou produto com estoque crítico no momento.</p>
-              </div>
-            </div>
-          )}
-
-          {/* Cards and Tables Always Visible to ensure synchronization state */}
-          <AlertasResumoCards totais={data.totais} />
-          
-          <AlertasTabelaDetalhada 
-            vencidos={data.vencidos} 
-            vencendo={data.vencendo} 
-            estoqueBaixo={data.estoqueBaixo} 
+      {detalheAberto && (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-bold text-gray-700">Detalhes dos alertas</p>
+            <Button variant="ghost" size="sm" onClick={() => setDetalheAberto(false)} className="gap-1 text-gray-600">
+              <X className="h-4 w-4" /> Fechar
+            </Button>
+          </div>
+          <AlertasTabelaDetalhada
+            vencidos={data.vencidos}
+            vencendo={data.vencendo}
+            estoqueBaixo={data.estoqueBaixo}
+            aba={aba}
+            onAbaChange={setAba}
           />
         </div>
-      </div>
+      )}
     </section>
   );
 }
