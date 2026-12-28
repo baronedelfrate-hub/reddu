@@ -5,37 +5,61 @@ import { periodoAnterior, formatarDataCurta } from '@/utils/periodoAnterior';
 
 const fmtBRL = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
 const fmtN = (v) => new Intl.NumberFormat('pt-BR').format(v || 0);
+const fmtUn = (v) => `${fmtN(v)} un.`;
+const fmtBRLCurto = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(v || 0);
 
-// Selo de variação contra o período anterior.
+// Selo de variação contra o período anterior (fundo claro, legível sobre o cartão colorido).
 function Variacao({ atual, anterior, carregando }) {
-  if (carregando) return <span className="text-xs text-gray-400">comparando…</span>;
-  if (anterior == null) return <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-3 py-1 rounded-full self-start">sem comparação</span>;
-  if (!anterior) {
-    return <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-3 py-1 rounded-full self-start">sem dados no período anterior</span>;
-  }
+  const base = 'text-xs font-extrabold px-3 py-1 rounded-full self-start';
+  if (carregando) return <span className="text-xs font-semibold text-white/80">comparando…</span>;
+  if (anterior == null) return <span className={`${base} text-slate-700 bg-white/90`}>sem comparação</span>;
+  if (!anterior) return <span className={`${base} text-slate-700 bg-white/90`}>sem dados no período anterior</span>;
   const pct = ((atual - anterior) / anterior) * 100;
-  if (Math.abs(pct) < 0.5) {
-    return <span className="text-xs font-bold text-gray-600 bg-gray-100 px-3 py-1 rounded-full self-start">= igual ao período anterior</span>;
-  }
+  if (Math.abs(pct) < 0.5) return <span className={`${base} text-slate-700 bg-white/90`}>= igual ao período anterior</span>;
   const subiu = pct > 0;
   return (
-    <span className={`text-xs font-bold px-3 py-1 rounded-full self-start ${subiu ? 'text-green-800 bg-green-100' : 'text-red-800 bg-red-100'}`}>
+    <span className={`${base} bg-white ${subiu ? 'text-green-800' : 'text-red-700'}`}>
       {subiu ? '▲' : '▼'} {Math.abs(Math.round(pct))}% vs. período anterior
     </span>
   );
 }
 
-function CartaoKpi({ titulo, children, rodape, onClick, dica }) {
+// Duas barras proporcionais (ex.: período atual x anterior), desenhadas com o
+// mesmo valor mostrado no cartão — sem dados extras.
+function Barras({ itens, formato }) {
+  const max = Math.max(...itens.map((i) => Number(i.valor) || 0), 0);
+  return (
+    <div className="mt-1 space-y-2" aria-hidden="true">
+      {itens.map((i) => {
+        const pct = max > 0 ? Math.max(4, Math.round(((Number(i.valor) || 0) / max) * 100)) : 0;
+        return (
+          <div key={i.rotulo}>
+            <div className="flex items-center justify-between text-[11px] font-bold text-white/90 mb-0.5">
+              <span>{i.rotulo}</span>
+              <span>{formato(i.valor)}</span>
+            </div>
+            <div className="h-2.5 rounded-full bg-black/20 overflow-hidden">
+              <div className={`h-full rounded-full ${i.destaque ? 'bg-white' : 'bg-white/50'}`} style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CartaoKpi({ titulo, cor, children, rodape, barras, onClick, dica }) {
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag
       onClick={onClick}
-      className={`bg-white border border-gray-200 rounded-2xl p-5 flex flex-col gap-2 text-left ${onClick ? 'hover:shadow-md transition-shadow cursor-pointer' : ''}`}
+      className={`${cor} text-white rounded-2xl p-5 flex flex-col gap-2 text-left shadow-md ${onClick ? 'hover:shadow-xl transition-shadow cursor-pointer' : ''}`}
     >
-      <span className="text-sm font-bold text-gray-500">{titulo}</span>
-      <div className="text-3xl font-black text-gray-900 leading-tight tracking-tight">{children}</div>
+      <span className="text-sm font-extrabold uppercase tracking-wide text-white/90">{titulo}</span>
+      <div className="text-4xl font-black leading-tight tracking-tight">{children}</div>
       {rodape}
-      {dica && <span className="text-xs text-gray-500 underline">{dica}</span>}
+      {barras}
+      {dica && <span className="text-xs font-semibold text-white underline">{dica}</span>}
     </Tag>
   );
 }
@@ -80,7 +104,7 @@ export default function DesempenhoPeriodoSection({
     .filter((r) => r.quantidade_produzida > 0)
     .sort((a, b) => b.quantidade_produzida - a.quantidade_produzida);
 
-  const spinner = <Loader2 className="h-7 w-7 animate-spin text-gray-300" />;
+  const spinner = <Loader2 className="h-8 w-8 animate-spin text-white/70" />;
 
   return (
     <section className="space-y-3">
@@ -100,48 +124,88 @@ export default function DesempenhoPeriodoSection({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <CartaoKpi
           titulo="Faturamento"
+          cor="bg-gradient-to-br from-green-700 to-green-800"
           rodape={
             <>
               <Variacao atual={fin?.atual.faturamento} anterior={fin ? fin.anterior.faturamento : null} carregando={carregandoFin} />
-              {fin && <span className="text-xs text-gray-500">{fmtN(fin.atual.vendasArr.length)} venda(s) no período</span>}
+              {fin && <span className="text-xs font-semibold text-white/90">{fmtN(fin.atual.vendasArr.length)} venda(s) no período</span>}
             </>
           }
+          barras={fin && (
+            <Barras
+              formato={fmtBRLCurto}
+              itens={[
+                { rotulo: 'Atual', valor: fin.atual.faturamento, destaque: true },
+                { rotulo: 'Anterior', valor: fin.anterior.faturamento },
+              ]}
+            />
+          )}
         >
           {carregandoFin ? spinner : (fin ? fmtBRL(fin.atual.faturamento) : '—')}
         </CartaoKpi>
 
         <CartaoKpi
           titulo="Vendido"
+          cor="bg-gradient-to-br from-blue-700 to-blue-800"
           rodape={<Variacao atual={vendido} anterior={unidadesAnterior ? unidadesAnterior.vendido : null} carregando={isLoadingUnidades} />}
+          barras={!isLoadingUnidades && unidadesAnterior && (
+            <Barras
+              formato={fmtUn}
+              itens={[
+                { rotulo: 'Atual', valor: vendido, destaque: true },
+                { rotulo: 'Anterior', valor: unidadesAnterior.vendido },
+              ]}
+            />
+          )}
         >
-          {isLoadingUnidades ? spinner : <>{fmtN(vendido)} <span className="text-base font-semibold text-gray-500">un.</span></>}
+          {isLoadingUnidades ? spinner : <>{fmtN(vendido)} <span className="text-base font-semibold text-white/80">un.</span></>}
         </CartaoKpi>
 
         <CartaoKpi
           titulo="Produzido"
+          cor="bg-gradient-to-br from-violet-700 to-violet-800"
           onClick={() => !isLoadingUnidades && produzidoDetalhado.length > 0 && setMostrarProduzido(true)}
           dica={!isLoadingUnidades && produzidoDetalhado.length > 0 ? 'Ver por produto' : null}
           rodape={
             !isLoadingUnidades && (
-              <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-3 py-1 rounded-full self-start">
+              <span className="text-xs font-extrabold text-violet-900 bg-white px-3 py-1 rounded-full self-start">
                 {diferenca === 0
                   ? 'igual ao vendido'
                   : `${fmtN(Math.abs(diferenca))} un. a ${diferenca > 0 ? 'mais' : 'menos'} que o vendido`}
               </span>
             )
           }
+          barras={!isLoadingUnidades && (
+            <Barras
+              formato={fmtUn}
+              itens={[
+                { rotulo: 'Produzido', valor: produzido, destaque: true },
+                { rotulo: 'Vendido', valor: vendido },
+              ]}
+            />
+          )}
         >
-          {isLoadingUnidades ? spinner : <>{fmtN(produzido)} <span className="text-base font-semibold text-gray-500">un.</span></>}
+          {isLoadingUnidades ? spinner : <>{fmtN(produzido)} <span className="text-base font-semibold text-white/80">un.</span></>}
         </CartaoKpi>
 
         <CartaoKpi
           titulo="Ticket médio"
+          cor="bg-gradient-to-br from-orange-700 to-orange-800"
           rodape={
             <>
               <Variacao atual={fin?.atual.ticketMedio} anterior={fin ? fin.anterior.ticketMedio : null} carregando={carregandoFin} />
-              <span className="text-xs text-gray-500">por venda</span>
+              <span className="text-xs font-semibold text-white/90">por venda</span>
             </>
           }
+          barras={fin && (
+            <Barras
+              formato={fmtBRLCurto}
+              itens={[
+                { rotulo: 'Atual', valor: fin.atual.ticketMedio, destaque: true },
+                { rotulo: 'Anterior', valor: fin.anterior.ticketMedio },
+              ]}
+            />
+          )}
         >
           {carregandoFin ? spinner : (fin ? fmtBRL(fin.atual.ticketMedio) : '—')}
         </CartaoKpi>
