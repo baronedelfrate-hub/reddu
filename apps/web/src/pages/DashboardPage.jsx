@@ -6,14 +6,13 @@ import DashboardLayout from '@/components/DashboardLayout';
 import DashboardFilters from '@/components/dashboard/DashboardFilters';
 import AlertasOperacionaisSection from '@/components/dashboard/AlertasOperacionaisSection';
 import ProductRankingTable from '@/components/dashboard/ProductRankingTable';
-import OperationalDashboardCards from '@/components/dashboard/OperationalDashboardCards';
-import OperationalDashboardTables from '@/components/dashboard/OperationalDashboardTables';
 import { initializeDefaultLocais } from '@/lib/initializeDefaultLocais';
-import { LayoutDashboard, Activity, TrendingUp, RefreshCw, DollarSign } from 'lucide-react';
+import { LayoutDashboard, RefreshCw } from 'lucide-react';
 import NewMetricsCards from '@/components/dashboard/NewMetricsCards';
 import { Button } from '@/components/ui/button';
 import DesempenhoPeriodoSection from '@/components/dashboard/DesempenhoPeriodoSection';
 import VendasEProdutosSection from '@/components/dashboard/VendasEProdutosSection';
+import EstoqueSection from '@/components/dashboard/EstoqueSection';
 import { useDesempenhoFinanceiro } from '@/hooks/useDesempenhoFinanceiro';
 import { periodoAnterior } from '@/utils/periodoAnterior';
 
@@ -301,48 +300,19 @@ export default function DashboardPage() {
             isLoadingUnidades={isLoading}
           />
 
-          <section className="bg-slate-50 border border-slate-200 rounded-2xl p-6 shadow-inner">
-            <div className="flex items-center gap-2 mb-6 border-b border-slate-200 pb-4">
-              <TrendingUp className="h-6 w-6 text-[var(--color-primary)]" />
-              <h2 className="text-2xl font-bold text-slate-800">Bloco Executivo</h2>
-              <span className="ml-2 text-sm text-slate-500 font-medium px-3 py-1 bg-slate-200 rounded-full">
-                Período Selecionado
-              </span>
-            </div>
-            
-            <ProductRankingTable 
-              data={rankingData} 
-              isLoading={isLoading} 
-              error={error} 
-            />
-          </section>
+          <EstoqueSection empresaId={empresaId} filters={filters} refreshKey={alertasRefresh} />
 
-          <section className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-2 mb-6 border-b border-gray-100 pb-4">
-              <DollarSign className="h-6 w-6 text-green-500" />
-              <h2 className="text-2xl font-bold text-gray-800">Indicadores Financeiros e Operacionais</h2>
-              <span className="ml-2 text-sm text-gray-500 font-medium px-3 py-1 bg-gray-100 rounded-full">
-                Período Selecionado
-              </span>
-            </div>
+          <section className="space-y-3">
+            <h2 className="text-xl font-extrabold text-gray-900">Pendências e riscos</h2>
             <NewMetricsCards filters={filters} />
           </section>
 
-          <section className="bg-[var(--color-primary-light)]/5 border border-[var(--color-primary-light)]/20 rounded-2xl p-6 shadow-inner">
-            <div className="flex items-center gap-2 mb-6 border-b border-[var(--color-primary-light)]/20 pb-4">
-              <Activity className="h-6 w-6 text-[var(--color-primary)]" />
-              <h2 className="text-2xl font-bold text-[var(--color-primary-dark)]">Bloco Operacional</h2>
-              <span className="ml-2 text-sm text-[var(--color-primary-dark)] font-medium px-3 py-1 bg-[var(--color-primary-light)]/20 rounded-full flex items-center gap-1">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--color-primary-light)] opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--color-primary)]"></span>
-                </span>
-                Tempo Real (Auto-Refresh)
-              </span>
-            </div>
-
-            <OperationalDashboardCards />
-            <OperationalDashboardTables />
+          <section>
+            <ProductRankingTable
+              data={rankingData}
+              isLoading={isLoading}
+              error={error}
+            />
           </section>
 
         </div>

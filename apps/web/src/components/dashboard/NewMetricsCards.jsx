@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/AuthContext';
 import { calcularFaturamentoPeriodo } from '@/utils/dashboardFaturamento';
-import { Loader2, Clock, AlertTriangle, TrendingUp } from 'lucide-react';
+import { Loader2, Clock, AlertTriangle } from 'lucide-react';
 
 export default function NewMetricsCards({ filters }) {
   const { empresaId } = useAuth();
@@ -43,36 +43,6 @@ export default function NewMetricsCards({ filters }) {
       });
       const pendenteAnalitico = Object.values(pendentePorMercado).sort((a, b) => b.total - a.total);
 
-      // 3. Giro de Estoque de Bandeja — quanto do que estava disponível pra
-      // vender (o que já saiu + o que ainda está em estoque) já girou.
-      // Antes comparava produzido-no-período com vendido-no-período, mas
-      // bandeja é produzida e vendida em momentos bem diferentes (fica em
-      // estoque até vender), então essa conta dava número sem sentido
-      // (ex: vendeu 8x mais do que produziu no mesmo período).
-      const { data: movsVendaBandeja } = await supabase
-        .from('movimentacoes')
-        .select('quantidade')
-        .eq('empresa_id', empresaId)
-        .eq('tipo', 'venda_mercado')
-        .gte('data_movimentacao', `${dataInicio}T00:00:00`)
-        .lte('data_movimentacao', `${dataFim}T23:59:59`);
-      const totalVend = (movsVendaBandeja || []).reduce((s, m) => s + Number(m.quantidade || 0), 0);
-
-      const { data: lotesBandejaAtivos } = await supabase
-        .from('lotes')
-        .select('quantidade, data_validade')
-        .eq('empresa_id', empresaId)
-        .eq('tipo_lote', 'bandeja')
-        .eq('ativo', true)
-        .eq('lote_devolvido', false);
-      const todayStrGiro = new Date().toISOString().split('T')[0];
-      const totalEstoqueBandeja = (lotesBandejaAtivos || [])
-        .filter(l => !l.data_validade || l.data_validade > todayStrGiro)
-        .reduce((s, l) => s + Number(l.quantidade || 0), 0);
-
-      const totalDisponivel = totalVend + totalEstoqueBandeja;
-      const taxaConversao = totalDisponivel > 0 ? Math.round((totalVend / totalDisponivel) * 100) : 0;
-
       // 4. Valor em risco (lotes vencendo em 7 dias)
       const hoje = new Date();
       const em7dias = new Date();
@@ -104,7 +74,6 @@ export default function NewMetricsCards({ filters }) {
       setData({
         vendasArr,
         valorPendente, qtdPendentes: vendasPendentesConsignado.length, pendenteAnalitico,
-        taxaConversao, totalEstoqueBandeja, totalVend,
         valorEmRisco, qtdVencendo: lotesVencendo?.length || 0
       });
     } catch (err) {
@@ -116,7 +85,6 @@ export default function NewMetricsCards({ filters }) {
   };
 
   const fmt = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
-  const fmtN = (v) => new Intl.NumberFormat('pt-BR').format(v || 0);
 
     
   if (isLoading) return (
@@ -136,8 +104,8 @@ export default function NewMetricsCards({ filters }) {
   return (
     <div className="space-y-6">
 
-      {/* Pendentes, Valor em Risco e Giro (faturamento, ticket, canais e mercados ficam nos blocos novos) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+      {/* Consignado pendente e valor em risco (o resto está nos blocos novos) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         
         {/* Vendas Pendentes (Consignado) */}
         <button
@@ -166,34 +134,6 @@ export default function NewMetricsCards({ filters }) {
           </div>
           <p className={`text-2xl font-black ${data.valorEmRisco > 0 ? 'text-red-600' : 'text-gray-900'}`}>{fmt(data.valorEmRisco)}</p>
           <p className="text-xs text-gray-400 mt-1">{data.qtdVencendo} lote(s) vencendo</p>
-        </div>
-
-        {/* Taxa de Conversão */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <TrendingUp className="h-5 w-5 text-purple-500" />
-            <h3 className="font-bold text-gray-900">Giro de Estoque</h3>
-          </div>
-          <div className="flex flex-col items-center justify-center py-2">
-            <div className="relative w-28 h-28">
-              <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
-                <circle cx="50" cy="50" r="40" fill="none" stroke="#f3f4f6" strokeWidth="10" />
-                <circle cx="50" cy="50" r="40" fill="none"
-                  stroke={data.taxaConversao >= 70 ? '#22c55e' : data.taxaConversao >= 40 ? '#f59e0b' : '#ef4444'}
-                  strokeWidth="10"
-                  strokeDasharray={`${data.taxaConversao * 2.51} 251`}
-                  strokeLinecap="round" />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-black text-gray-900">{data.taxaConversao}%</span>
-              </div>
-            </div>
-            <p className="text-sm font-semibold text-gray-600 mt-3">Giro de Estoque de Bandeja</p>
-            <div className="flex gap-4 mt-2 text-xs text-gray-500">
-              <span>Vendido: <strong>{fmtN(data.totalVend)}</strong></span>
-              <span>Em estoque: <strong>{fmtN(data.totalEstoqueBandeja)}</strong></span>
-            </div>
-          </div>
         </div>
 
       </div>
