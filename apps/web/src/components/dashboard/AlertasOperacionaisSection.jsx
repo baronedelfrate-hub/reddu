@@ -10,11 +10,11 @@ const plural = (n, um, varios) => (n === 1 ? um : varios);
 
 // Cor de cada cartão: colorido quando há algo a fazer, verde quando está tudo certo.
 const TONS = {
-  ok: { box: 'bg-green-50 hover:bg-green-100', title: 'text-green-800', num: 'text-green-900', action: 'text-green-800' },
-  vencido: { box: 'bg-red-50 hover:bg-red-100', title: 'text-red-800', num: 'text-red-900', action: 'text-red-800' },
-  vencendo: { box: 'bg-amber-50 hover:bg-amber-100', title: 'text-amber-800', num: 'text-amber-900', action: 'text-amber-800' },
-  estoque: { box: 'bg-orange-50 hover:bg-orange-100', title: 'text-orange-800', num: 'text-orange-900', action: 'text-orange-800' },
-  financeiro: { box: 'bg-violet-50 hover:bg-violet-100', title: 'text-violet-800', num: 'text-violet-900', action: 'text-violet-800' },
+  ok: { box: 'bg-green-100 hover:bg-green-200 border-green-300', title: 'text-green-900', num: 'text-green-900', action: 'text-green-900' },
+  vencido: { box: 'bg-red-600 hover:bg-red-700 border-red-700 shadow-md', title: 'text-white', num: 'text-white', action: 'text-white' },
+  vencendo: { box: 'bg-amber-400 hover:bg-amber-500 border-amber-500 shadow-md', title: 'text-amber-950', num: 'text-amber-950', action: 'text-amber-950' },
+  estoque: { box: 'bg-orange-700 hover:bg-orange-800 border-orange-800 shadow-md', title: 'text-white', num: 'text-white', action: 'text-white' },
+  financeiro: { box: 'bg-violet-600 hover:bg-violet-700 border-violet-700 shadow-md', title: 'text-white', num: 'text-white', action: 'text-white' },
 };
 
 function CartaoAlerta({ titulo, icone: Icone, valor, tom, acao, onClick }) {
@@ -24,13 +24,13 @@ function CartaoAlerta({ titulo, icone: Icone, valor, tom, acao, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className={`flex-1 min-w-[200px] text-left rounded-2xl p-4 min-h-[44px] transition-colors flex flex-col gap-1.5 ${t.box}`}
+      className={`flex-1 min-w-[200px] text-left rounded-2xl border p-4 min-h-[44px] transition-colors flex flex-col gap-1.5 ${t.box}`}
     >
-      <span className={`flex items-center gap-2 text-sm font-semibold ${t.title}`}>
+      <span className={`flex items-center gap-2 text-sm font-extrabold uppercase tracking-wide ${t.title}`}>
         <Ic className="h-4 w-4" /> {titulo}
       </span>
-      <span className={`text-4xl font-extrabold leading-none ${t.num}`}>{valor}</span>
-      <span className={`text-sm font-bold ${t.action}`}>{valor > 0 ? `${acao} →` : 'Tudo certo'}</span>
+      <span className={`text-5xl font-black leading-none ${t.num}`}>{valor}</span>
+      <span className={`text-sm font-extrabold ${t.action}`}>{valor > 0 ? `${acao} →` : 'Tudo certo'}</span>
     </button>
   );
 }
@@ -244,10 +244,10 @@ export default function AlertasOperacionaisSection({ empresaId, refreshKey = 0 }
   const b0 = data.estoqueBaixo[0];
   const f0 = financeiro.maisAntiga;
   const urgentes = [
-    v0 && { chave: 'vencido', rotulo: 'Vencido', cls: 'text-red-800 bg-red-50', titulo: `${v0.produtoNome} · lote ${v0.numeroLote}`, detalhe: `venceu há ${v0.dias} ${plural(v0.dias, 'dia', 'dias')} · ${v0.quantidade} un.`, onClick: () => abrirDetalhe('vencidos') },
-    e0 && { chave: 'vencendo', rotulo: 'Vencendo', cls: 'text-amber-800 bg-amber-50', titulo: `${e0.produtoNome} · lote ${e0.numeroLote}`, detalhe: `${e0.dias === 0 ? 'vence hoje' : `vence em ${e0.dias} ${plural(e0.dias, 'dia', 'dias')}`} · ${e0.quantidade} un.`, onClick: () => abrirDetalhe('vencendo') },
-    b0 && { chave: 'estoque', rotulo: 'Estoque', cls: 'text-orange-800 bg-orange-50', titulo: `${b0.produtoNome} · ${b0.localNome}`, detalhe: `${b0.quantidadeAtual} em estoque · mínimo ${b0.estoqueMinimo}`, onClick: () => abrirDetalhe('estoque') },
-    f0 && { chave: 'financeiro', rotulo: 'Financeiro', cls: 'text-violet-800 bg-violet-50', titulo: f0.cliente_referencia || f0.canal_venda || 'Venda sem cliente', detalhe: `${formatBRL(f0.total_final)} aguardando baixa`, onClick: () => navigate('/dashboard/relatorio-vendas-pendentes') },
+    v0 && { chave: 'vencido', rotulo: 'Vencido', cls: 'text-white bg-red-600', titulo: `${v0.produtoNome} · lote ${v0.numeroLote}`, detalhe: `venceu há ${v0.dias} ${plural(v0.dias, 'dia', 'dias')} · ${v0.quantidade} un.`, onClick: () => abrirDetalhe('vencidos') },
+    e0 && { chave: 'vencendo', rotulo: 'Vencendo', cls: 'text-amber-950 bg-amber-400', titulo: `${e0.produtoNome} · lote ${e0.numeroLote}`, detalhe: `${e0.dias === 0 ? 'vence hoje' : `vence em ${e0.dias} ${plural(e0.dias, 'dia', 'dias')}`} · ${e0.quantidade} un.`, onClick: () => abrirDetalhe('vencendo') },
+    b0 && { chave: 'estoque', rotulo: 'Estoque', cls: 'text-white bg-orange-700', titulo: `${b0.produtoNome} · ${b0.localNome}`, detalhe: `${b0.quantidadeAtual} em estoque · mínimo ${b0.estoqueMinimo}`, onClick: () => abrirDetalhe('estoque') },
+    f0 && { chave: 'financeiro', rotulo: 'Financeiro', cls: 'text-white bg-violet-600', titulo: f0.cliente_referencia || f0.canal_venda || 'Venda sem cliente', detalhe: `${formatBRL(f0.total_final)} aguardando baixa`, onClick: () => navigate('/dashboard/relatorio-vendas-pendentes') },
   ].filter(Boolean);
 
   const subtitulo = hasAlerts
@@ -262,12 +262,12 @@ export default function AlertasOperacionaisSection({ empresaId, refreshKey = 0 }
             {hasAlerts ? <AlertTriangle className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
           </div>
           <div>
-            <h2 className="text-lg font-bold text-gray-900">{hasAlerts ? 'Precisa de atenção agora' : 'Tudo sob controle'}</h2>
-            <p className="text-sm text-gray-500">{subtitulo}</p>
+            <h2 className="text-xl font-extrabold text-gray-900">{hasAlerts ? 'Precisa de atenção agora' : 'Tudo sob controle'}</h2>
+            <p className="text-sm font-medium text-gray-600">{subtitulo}</p>
           </div>
         </div>
         {hasAlerts && (
-          <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full">
+          <span className="text-xs font-extrabold text-amber-900 bg-amber-100 border border-amber-300 px-3 py-1.5 rounded-full">
             {pontos} {plural(pontos, 'alerta ativo', 'alertas ativos')}
           </span>
         )}
@@ -294,9 +294,9 @@ export default function AlertasOperacionaisSection({ empresaId, refreshKey = 0 }
             {urgentes.map((u) => (
               <li key={u.chave}>
                 <button type="button" onClick={u.onClick} className="w-full text-left flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 min-h-[44px] hover:bg-gray-50 rounded-lg px-1">
-                  <span className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full w-24 text-center ${u.cls}`}>{u.rotulo}</span>
-                  <span className="flex-1 min-w-[200px] text-sm font-semibold text-gray-900">{u.titulo}</span>
-                  <span className="text-sm text-gray-500">{u.detalhe}</span>
+                  <span className={`shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-full w-24 text-center ${u.cls}`}>{u.rotulo}</span>
+                  <span className="flex-1 min-w-[200px] text-sm font-bold text-gray-900">{u.titulo}</span>
+                  <span className="text-sm font-semibold text-gray-600">{u.detalhe}</span>
                 </button>
               </li>
             ))}
