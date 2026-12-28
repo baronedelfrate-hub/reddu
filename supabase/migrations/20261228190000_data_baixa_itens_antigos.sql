@@ -1,6 +1,6 @@
 -- Correção única (empresa Tô Coxinha): itens (movimentações) já baixados, de vendas
 -- CONCILIADAS que já têm data de baixa, mas com a data do próprio item vazia.
---  * 465 itens em 121 vendas, de abril a dezembro/2026 (vendas de mercado, App e 99;
+--  * 465 itens em 117 vendas (R$ 23.766,93), de abril a dezembro/2026 (vendas de mercado, App e 99;
 --    reabastecimentos faturados e vendas de mercado).
 --  * data_baixa do item = data_baixa da venda (mesmo critério já usado nas outras
 --    correções e nos fluxos de baixa do sistema).
