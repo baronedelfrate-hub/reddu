@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-export default function DashboardFilters({ onFilterChange }) {
+export default function DashboardFilters({ onFilterChange, initialFilters }) {
   // Default to last 30 days
   const today = new Date();
   const thirtyDaysAgo = new Date();
@@ -11,16 +11,19 @@ export default function DashboardFilters({ onFilterChange }) {
 
   const formatDate = (date) => date.toISOString().split('T')[0];
 
-  const [dataInicio, setDataInicio] = useState(formatDate(thirtyDaysAgo));
-  const [dataFim, setDataFim] = useState(formatDate(today));
+  // Os campos começam com o mesmo período que a página realmente carregou
+  // (initialFilters); sem isso, mostrava "últimos 30 dias" enquanto a página
+  // usava o mês atual.
+  const [dataInicio, setDataInicio] = useState(initialFilters?.dataInicio || formatDate(thirtyDaysAgo));
+  const [dataFim, setDataFim] = useState(initialFilters?.dataFim || formatDate(today));
 
   const handleApply = () => {
     onFilterChange({ dataInicio, dataFim });
   };
 
   const handleClear = () => {
-    const dInicio = formatDate(thirtyDaysAgo);
-    const dFim = formatDate(today);
+    const dInicio = initialFilters?.dataInicio || formatDate(thirtyDaysAgo);
+    const dFim = initialFilters?.dataFim || formatDate(today);
     setDataInicio(dInicio);
     setDataFim(dFim);
     onFilterChange({ dataInicio: dInicio, dataFim: dFim });
