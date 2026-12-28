@@ -6,6 +6,7 @@
 // (telefone da conversa); não existe nenhuma ferramenta de escrita exposta a ela.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { registrarUsoClaude, checarErroClaude } from '../_shared/claude_uso.ts';
 
 const MODELO = 'claude-haiku-4-5-20251001';
 const FUSO = 'America/Sao_Paulo';
@@ -367,11 +368,14 @@ Deno.serve(async (req) => {
       signal: AbortSignal.timeout(15000),
     });
     if (!resp.ok) {
-      console.error('[cardapio-whatsapp-ia] erro da API:', resp.status, (await resp.text()).slice(0, 300));
+      const corpoErro = await resp.text();
+      console.error('[cardapio-whatsapp-ia] erro da API:', resp.status, corpoErro.slice(0, 300));
+      await checarErroClaude(resp.status, corpoErro);
       await registrar('erro', `api ${resp.status}`);
       return jsonResponse({ error: 'falha ao consultar a IA' }, 502);
     }
     const dados = await resp.json();
+    await registrarUsoClaude('cardapio-whatsapp-ia', MODELO, dados?.usage, empresa_id);
     const saida = (dados?.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     let decisao = extrairDecisao(saida);
     // O modelo às vezes responde em texto puro em vez do JSON. Se for uma resposta

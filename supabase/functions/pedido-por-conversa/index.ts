@@ -22,6 +22,7 @@
 // Deploy: "Verify JWT" LIGADO. Secrets: ANTHROPIC_API_KEY, EVOLUTION_API_KEY (opcional: PEDIDO_CONVERSA_MODELO).
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
+import { registrarUsoClaude, checarErroClaude } from '../_shared/claude_uso.ts';
 import {
   extrairJson, horaBrasilia, montarCatalogoTexto, montarSistema, montarTranscricao, telefoneDoJid, validarRascunho,
   type ItemCatalogo, type Rascunho,
@@ -123,10 +124,13 @@ async function extrairRascunho(
     signal: AbortSignal.timeout(30000),
   });
   if (!resp.ok) {
-    console.error('[pedido-por-conversa] erro da API:', resp.status, (await resp.text()).slice(0, 300));
+    const corpoErro = await resp.text();
+    console.error('[pedido-por-conversa] erro da API:', resp.status, corpoErro.slice(0, 300));
+    await checarErroClaude(resp.status, corpoErro);
     throw new ErroHttp(502, 'A IA não respondeu agora. Tente de novo em instantes.');
   }
   const dados = await resp.json();
+  await registrarUsoClaude('pedido-por-conversa', MODELO, dados?.usage);
   const saida = (dados?.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
   const bruto = extrairJson(saida);
   if (!bruto) throw new ErroHttp(502, 'A IA devolveu uma resposta inválida. Tente de novo.');

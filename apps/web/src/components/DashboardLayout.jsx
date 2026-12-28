@@ -12,6 +12,7 @@ import AlertsBell from '@/components/AlertsBell';
 import StatusRapidoBar from '@/components/StatusRapidoBar';
 import ResumoPedidosHeader from '@/components/ResumoPedidosHeader';
 import WhatsappAtalho from '@/components/WhatsappAtalho';
+import ClaudeSaldoBadge from '@/components/ClaudeSaldoBadge';
 import AgendadosAlertas from '@/components/AgendadosAlertas';
 import AtendenteAlerta from '@/components/AtendenteAlerta';
 import RoboDesligadoAviso from '@/components/RoboDesligadoAviso';
@@ -934,7 +935,9 @@ export default function DashboardLayout({ children }) {
             <div className="flex items-center gap-2">
               <ResumoPedidosHeader compacto empresaId={empresaId} podePedidos={itemLiberado('/dashboard/cardapio/pedidos')} podeAgendados={itemLiberado('/dashboard/pedidos-agendados')} />
               <StatusRapidoBar />
-              {itemLiberado('/dashboard/whatsapp/conversas') && <WhatsappAtalho empresaId={empresaId} />}
+              {isSuperAdmin && <ClaudeSaldoBadge />}
+              {isSuperAdmin && <ClaudeSaldoBadge />}
+            {itemLiberado('/dashboard/whatsapp/conversas') && <WhatsappAtalho empresaId={empresaId} />}
               <AlertsBell empresaId={empresaId} />
             </div>
           </header>
