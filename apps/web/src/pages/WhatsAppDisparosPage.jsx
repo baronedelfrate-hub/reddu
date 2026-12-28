@@ -164,10 +164,10 @@ export default function WhatsAppDisparosPage() {
   const [isApagandoCampanha, setIsApagandoCampanha] = useState(false);
   const [filtroArquivada, setFiltroArquivada] = useState(false);
 
-  const fetchCampanhas = useCallback(async () => {
+  const fetchCampanhas = useCallback(async ({ silencioso = false } = {}) => {
     if (!empresaId) return;
     try {
-      setLoading(true);
+      if (!silencioso) setLoading(true);
       const { data, error } = await supabase
         .from('whatsapp_campanhas')
         .select('*')
@@ -183,6 +183,21 @@ export default function WhatsAppDisparosPage() {
       setLoading(false);
     }
   }, [empresaId, filtroArquivada, toast]);
+
+  // Enquanto houver campanha rodando, atualiza a lista a cada 10 s (o tempo real pode cair no
+  // celular quando o navegador vai para segundo plano) e ao voltar para a aba.
+  const temCampanhaRodando = campanhas.some((c) => c.status === 'em_andamento');
+  useEffect(() => {
+    if (!temCampanhaRodando) return undefined;
+    const atualizar = () => fetchCampanhas({ silencioso: true });
+    const timer = setInterval(atualizar, 10000);
+    const aoVoltar = () => { if (document.visibilityState === 'visible') atualizar(); };
+    document.addEventListener('visibilitychange', aoVoltar);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', aoVoltar);
+    };
+  }, [temCampanhaRodando, fetchCampanhas]);
 
   useEffect(() => {
     fetchCampanhas();
@@ -206,7 +221,7 @@ export default function WhatsAppDisparosPage() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'whatsapp_campanhas', filter: `empresa_id=eq.${empresaId}` },
-        () => fetchCampanhas()
+        () => fetchCampanhas({ silencioso: true })
       )
       .subscribe();
     return () => supabase.removeChannel(channel);

@@ -280,6 +280,20 @@ Deno.serve(async (req) => {
         })
         .eq('id', campanha.id);
 
+      // Se este era o último lote, conclui já, sem esperar a próxima rodada do cron (1 min depois).
+      const { count: restantes } = await serviceClient
+        .from('whatsapp_campanha_destinatarios')
+        .select('id', { count: 'exact', head: true })
+        .eq('campanha_id', campanha.id)
+        .in('status', ['pendente', 'enviando']);
+      if (restantes === 0) {
+        await serviceClient
+          .from('whatsapp_campanhas')
+          .update({ status: 'concluida', concluida_em: new Date().toISOString() })
+          .eq('id', campanha.id)
+          .eq('status', 'em_andamento');
+      }
+
       resultados[campanha.id] = { enviados, erros };
     }
 
