@@ -124,6 +124,33 @@ export default function RelatorioVendasPendentesPage() {
         throw movError;
       }
 
+      // Pedidos do cardápio digital: dão o número do pedido e, enquanto o
+      // pedido ainda não gerou movimentações (ex.: agendado, aguardando
+      // produção), são a única fonte dos itens e do valor.
+      const { data: pedidosCardapio, error: pedErr } = await supabase
+        .from('pedidos_cardapio')
+        .select('id, venda_id, numero_pedido, taxa_entrega')
+        .in('venda_id', vendaIds)
+        .eq('empresa_id', empresaId);
+      if (pedErr) throw pedErr;
+      const pedidoPorVenda = {};
+      (pedidosCardapio || []).forEach(p => { pedidoPorVenda[p.venda_id] = p; });
+
+      const idsSemMovs = vendasFiltradas
+        .filter(v => pedidoPorVenda[v.id] && !(movimentacoesData || []).some(m => m.venda_id === v.id))
+        .map(v => pedidoPorVenda[v.id].id);
+      let itensPedidoPorPedido = {};
+      if (idsSemMovs.length > 0) {
+        const { data: itensPedido, error: itensErr } = await supabase
+          .from('pedidos_cardapio_itens')
+          .select('id, pedido_id, nome_item, quantidade, preco_unitario, subtotal, produto_id')
+          .in('pedido_id', idsSemMovs);
+        if (itensErr) throw itensErr;
+        (itensPedido || []).forEach(i => {
+          (itensPedidoPorPedido[i.pedido_id] = itensPedidoPorPedido[i.pedido_id] || []).push(i);
+        });
+      }
+
       console.log('[RelatorioVendasPendentesPage] ===== LOADING VENDAS PENDENTES =====');
       console.log('[RelatorioVendasPendentesPage] Total movimentacoes carregadas:', movimentacoesData?.length || 0);
 
@@ -131,7 +158,31 @@ export default function RelatorioVendasPendentesPage() {
       console.log('[RelatorioVendasPendentesPage] ===== PROCESSING VENDAS DATA =====');
       
       const vendasComItens = vendasFiltradas.map((venda, index) => {
-        const itens = (movimentacoesData || []).filter(m => m.venda_id === venda.id);
+        let itens = (movimentacoesData || []).filter(m => m.venda_id === venda.id);
+        const pedidoCardapio = pedidoPorVenda[venda.id] || null;
+
+        // Pedido do cardápio sem movimentações: mostra os itens do próprio
+        // pedido e mantém o valor oficial da venda (antes aparecia R$ 0,00).
+        const semMovimentacoes = itens.length === 0 && pedidoCardapio != null;
+        let descontoDerivado = 0;
+        if (semMovimentacoes) {
+          const itensPedido = itensPedidoPorPedido[pedidoCardapio.id] || [];
+          itens = itensPedido.map(i => ({
+            id: i.id,
+            venda_id: venda.id,
+            tipo: 'venda',
+            quantidade: i.quantidade,
+            valor_unitario: i.preco_unitario,
+            produtos: { nome: i.nome_item },
+            produto_id: i.produto_id,
+          }));
+          const taxa = Number(pedidoCardapio.taxa_entrega || 0);
+          if (taxa > 0) {
+            itens.push({ id: `taxa-${pedidoCardapio.id}`, venda_id: venda.id, tipo: 'venda', tipo_item: 'TAXA', quantidade: 1, valor_unitario: taxa, produtos: { nome: 'TAXA ENTREGA' } });
+          }
+          const somaItens = itensPedido.reduce((sum, i) => sum + Number(i.subtotal || 0), 0) + taxa;
+          descontoDerivado = Math.max(0, somaItens - Number(venda.total_final || 0));
+        }
         
         console.log(`[RelatorioVendasPendentesPage] Processing venda ${index + 1}/${vendasFiltradas.length}`);
         console.log('[RelatorioVendasPendentesPage] Venda carregada:', {
@@ -157,7 +208,7 @@ export default function RelatorioVendasPendentesPage() {
         });
         
         // CRITICAL: Get exact desconto from venda record (NOT from movimentacoes)
-        const descontoExato = Number(venda.desconto || 0);
+        const descontoExato = semMovimentacoes ? descontoDerivado : Number(venda.desconto || 0);
         
         console.log('[RelatorioVendasPendentesPage] Desconto from database:', {
           raw_value: venda.desconto,
@@ -223,7 +274,9 @@ export default function RelatorioVendasPendentesPage() {
           // CRITICAL: Use exact database value for desconto (NO truncation)
           desconto: descontoExato,
           subtotal: subtotalCalculado,
-          total_final: totalFinalCalculado,
+          total_final: semMovimentacoes ? Number(venda.total_final || 0) : totalFinalCalculado,
+          total_oficial: semMovimentacoes ? Number(venda.total_final || 0) : null,
+          numero_pedido: pedidoCardapio?.numero_pedido ?? null,
           ehVendaDireta: venda.canal_venda === 'MERCADO' && nomesVendaDireta.has(venda.cliente_referencia),
         };
       });
@@ -336,7 +389,8 @@ export default function RelatorioVendasPendentesPage() {
     const matchesMercado = filterMercado === 'TODOS' || v.cliente_referencia === filterMercado;
     const matchesSearch = !searchTerm || 
       v.cliente_referencia?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      v.numero_pedido_app?.toLowerCase().includes(searchTerm.toLowerCase());
+      v.numero_pedido_app?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      String(v.numero_pedido ?? '').includes(searchTerm.replace('#', '').trim());
     const dataVenda = v.data_venda ? v.data_venda.slice(0, 10) : null;
     const matchesInicio = !dataInicio || (dataVenda && dataVenda >= dataInicio);
     const matchesFim = !dataFim || (dataVenda && dataVenda <= dataFim);
