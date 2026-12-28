@@ -5,6 +5,9 @@ import { supabase } from '@/lib/customSupabaseClient';
 // existentes: venda cancelada não conta; mercado Consignado só conta depois da
 // baixa; mercado Venda Direta conta pelo reabastecimento líquido; eventos
 // realizados contam pelo valor do contrato.
+const diaSP = (valor) => new Date(valor).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+const clamp = (dia, ini, fim) => (dia < ini ? ini : dia > fim ? fim : dia);
+
 export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim) {
   // Mercados e seu modelo de negócio — pra saber quais vendas de MERCADO
   // já podem contar (Venda Direta, conta na hora) e quais precisam
@@ -22,21 +25,25 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
   (locaisMercado || []).forEach(l => { idParaNomeMercado[l.id] = l.nome; });
   const precoOfMerc = (p) => Number(p?.preco_bandeja_mercado || p?.preco_bandeja || 0);
   const reabLiquidoPorNome = {};
+  const reabPorDia = {}; // faturamento (líquido) de venda direta por dia
+  const somaDia = (mapa, dia, v) => { const d = clamp(dia, dataInicio, dataFim); mapa[d] = (mapa[d] || 0) + v; };
   if (idsVendaDireta.length > 0) {
     const { data: movsReabDash } = await supabase
       .from('movimentacoes')
-      .select('produto_id, quantidade, local_destino_id, produtos(preco_bandeja_mercado, preco_bandeja)')
+      .select('produto_id, quantidade, local_destino_id, data_movimentacao, produtos(preco_bandeja_mercado, preco_bandeja)')
       .eq('empresa_id', empresaId).eq('tipo', 'transferencia')
       .in('local_destino_id', idsVendaDireta)
       .gte('data_movimentacao', `${dataInicio}T00:00:00`)
       .lte('data_movimentacao', `${dataFim}T23:59:59`);
     (movsReabDash || []).forEach(m => {
       const nome = idParaNomeMercado[m.local_destino_id];
-      reabLiquidoPorNome[nome] = (reabLiquidoPorNome[nome] || 0) + Number(m.quantidade || 0) * precoOfMerc(m.produtos);
+      const valorMov = Number(m.quantidade || 0) * precoOfMerc(m.produtos);
+      reabLiquidoPorNome[nome] = (reabLiquidoPorNome[nome] || 0) + valorMov;
+      somaDia(reabPorDia, diaSP(m.data_movimentacao), valorMov);
     });
     const { data: movsDanoDash } = await supabase
       .from('movimentacoes')
-      .select('produto_id, quantidade, local_origem_id, produtos(preco_bandeja_mercado, preco_bandeja)')
+      .select('produto_id, quantidade, local_origem_id, data_movimentacao, produtos(preco_bandeja_mercado, preco_bandeja)')
       .eq('empresa_id', empresaId).in('tipo', ['devolucao', 'descarte']).eq('motivo_devolucao', 'danificado')
       .in('local_origem_id', idsVendaDireta)
       .gte('data_movimentacao', `${dataInicio}T00:00:00`)
@@ -44,7 +51,9 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
     (movsDanoDash || []).forEach(m => {
       const nome = idParaNomeMercado[m.local_origem_id];
       if (reabLiquidoPorNome[nome] != null) {
-        reabLiquidoPorNome[nome] = Math.max(0, reabLiquidoPorNome[nome] - Number(m.quantidade || 0) * precoOfMerc(m.produtos));
+        const perda = Number(m.quantidade || 0) * precoOfMerc(m.produtos);
+        reabLiquidoPorNome[nome] = Math.max(0, reabLiquidoPorNome[nome] - perda);
+        somaDia(reabPorDia, diaSP(m.data_movimentacao), -perda);
       }
     });
 
@@ -56,7 +65,7 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
     if (idsDevolucaoDash.length > 0) {
       const { data: movsDevolucaoDash } = await supabase
         .from('movimentacoes')
-        .select('produto_id, quantidade, local_origem_id, produtos(preco_bandeja_mercado, preco_bandeja)')
+        .select('produto_id, quantidade, local_origem_id, data_movimentacao, produtos(preco_bandeja_mercado, preco_bandeja)')
         .eq('empresa_id', empresaId).eq('tipo', 'transferencia')
         .in('local_origem_id', idsVendaDireta)
         .in('local_destino_id', idsDevolucaoDash)
@@ -65,7 +74,9 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
       (movsDevolucaoDash || []).forEach(m => {
         const nome = idParaNomeMercado[m.local_origem_id];
         if (reabLiquidoPorNome[nome] != null) {
-          reabLiquidoPorNome[nome] = Math.max(0, reabLiquidoPorNome[nome] - Number(m.quantidade || 0) * precoOfMerc(m.produtos));
+          const perda = Number(m.quantidade || 0) * precoOfMerc(m.produtos);
+          reabLiquidoPorNome[nome] = Math.max(0, reabLiquidoPorNome[nome] - perda);
+          somaDia(reabPorDia, diaSP(m.data_movimentacao), -perda);
         }
       });
     }
@@ -77,7 +88,7 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
   // ainda), pelo valor total do contrato.
   const { data: eventosRealizados } = await supabase
     .from('eventos')
-    .select('valor_total')
+    .select('valor_total, data_evento')
     .eq('empresa_id', empresaId)
     .eq('status', 'realizado')
     .gte('data_evento', dataInicio)
@@ -87,7 +98,7 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
   // 1. Faturamento + ticket médio + vendas por canal + pendentes
   const { data: vendas } = await supabase
     .from('vendas')
-    .select('total_final, canal_venda, cliente_referencia, status, financeiro_baixado')
+    .select('total_final, canal_venda, cliente_referencia, status, financeiro_baixado, data_venda')
     .eq('empresa_id', empresaId)
     .gte('data_venda', `${dataInicio}T00:00:00`)
     .lte('data_venda', `${dataFim}T23:59:59`);
@@ -115,6 +126,21 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
   // misturar com o valor de reabastecimento (que não tem "quantidade de
   // vendas" correspondente) distorceria a média.
   const ticketMedio = vendasConfirmadas.length > 0 ? totalVendasConfirmadas / vendasConfirmadas.length : 0;
+
+  // Faturamento por dia — mesma regra do total, então a soma dos dias fecha
+  // com o Faturamento. (A trava de "perda nunca passa do reabastecimento" é
+  // por mercado; a diferença, se houver, entra no último dia com movimento.)
+  const fatPorDia = {};
+  vendasConfirmadas.forEach(v => somaDia(fatPorDia, diaSP(v.data_venda), Number(v.total_final || 0)));
+  (eventosRealizados || []).forEach(e => somaDia(fatPorDia, String(e.data_evento).slice(0, 10), Number(e.valor_total || 0)));
+  Object.entries(reabPorDia).forEach(([d, v]) => { fatPorDia[d] = (fatPorDia[d] || 0) + v; });
+  const somaDias = Object.values(fatPorDia).reduce((a, b) => a + b, 0);
+  const sobra = faturamento - somaDias;
+  if (Math.abs(sobra) > 0.005) {
+    const dias = Object.keys(fatPorDia).sort();
+    const ultimo = dias.length ? dias[dias.length - 1] : dataFim;
+    fatPorDia[ultimo] = (fatPorDia[ultimo] || 0) + sobra;
+  }
 
   const porCanal = {};
   vendasConfirmadas.forEach(v => {
@@ -152,7 +178,7 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
   const topMercados = Object.values(mercadoMap).sort((a, b) => b.total - a.total).slice(0, 5);
 
   return {
-    faturamento, ticketMedio, porCanal, vendasArr, vendasConfirmadas, topMercados,
+    faturamento, ticketMedio, porCanal, vendasArr, vendasConfirmadas, topMercados, fatPorDia,
     modeloNegocioPorNome, reabLiquidoPorNome, qtdVendasConfirmadas: vendasConfirmadas.length,
   };
 }
