@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/AuthContext';
 import { calcularFaturamentoPeriodo } from '@/utils/dashboardFaturamento';
-import { Loader2, Store, Clock, AlertTriangle, TrendingUp, BarChart3 } from 'lucide-react';
+import { Loader2, Clock, AlertTriangle, TrendingUp } from 'lucide-react';
 
 export default function NewMetricsCards({ filters }) {
   const { empresaId } = useAuth();
@@ -22,8 +22,7 @@ export default function NewMetricsCards({ filters }) {
       const { dataInicio, dataFim } = filters;
 
       const {
-        faturamento, ticketMedio, porCanal, vendasArr, vendasConfirmadas,
-        modeloNegocioPorNome, reabLiquidoPorNome,
+        vendasArr, modeloNegocioPorNome,
       } = await calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim);
 
       // Pendente de baixa — só o que é de fato Consignado (não qualquer
@@ -43,23 +42,6 @@ export default function NewMetricsCards({ filters }) {
         pendentePorMercado[nome].qtd++;
       });
       const pendenteAnalitico = Object.values(pendentePorMercado).sort((a, b) => b.total - a.total);
-
-      // 2. Top mercados (canal MERCADO) — Consignado usa o vendido já
-      // confirmado; Venda Direta usa o reabastecimento líquido.
-      const vendasMercadoConfirmadas = vendasConfirmadas.filter(v => v.canal_venda === 'MERCADO');
-      const mercadoMap = {};
-      vendasMercadoConfirmadas.forEach(v => {
-        const nome = v.cliente_referencia || 'Desconhecido';
-        if (!mercadoMap[nome]) mercadoMap[nome] = { nome, total: 0, qtd: 0 };
-        mercadoMap[nome].total += Number(v.total_final || 0);
-        mercadoMap[nome].qtd++;
-      });
-      Object.entries(reabLiquidoPorNome).forEach(([nome, valor]) => {
-        if (!mercadoMap[nome]) mercadoMap[nome] = { nome, total: 0, qtd: 0 };
-        mercadoMap[nome].total += valor;
-        mercadoMap[nome].vendaDireta = true;
-      });
-      const topMercados = Object.values(mercadoMap).sort((a, b) => b.total - a.total).slice(0, 5);
 
       // 3. Giro de Estoque de Bandeja — quanto do que estava disponível pra
       // vender (o que já saiu + o que ainda está em estoque) já girou.
@@ -120,9 +102,9 @@ export default function NewMetricsCards({ filters }) {
       }, 0);
 
       setData({
-        faturamento, ticketMedio, porCanal, vendasArr,
+        vendasArr,
         valorPendente, qtdPendentes: vendasPendentesConsignado.length, pendenteAnalitico,
-        topMercados, taxaConversao, totalEstoqueBandeja, totalVend,
+        taxaConversao, totalEstoqueBandeja, totalVend,
         valorEmRisco, qtdVencendo: lotesVencendo?.length || 0
       });
     } catch (err) {
@@ -136,9 +118,7 @@ export default function NewMetricsCards({ filters }) {
   const fmt = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
   const fmtN = (v) => new Intl.NumberFormat('pt-BR').format(v || 0);
 
-  const canalLabel = { PDV: 'PDV', MERCADO: 'Mercados', APP: 'App', CARDAPIO_DIGITAL: 'Venda Digital', EVENTOS: 'Eventos', OUTROS: 'Outros' };
-  const canalColor = { PDV: 'bg-blue-500', MERCADO: 'bg-purple-500', APP: 'bg-green-500', CARDAPIO_DIGITAL: 'bg-rose-500', EVENTOS: 'bg-amber-500', OUTROS: 'bg-gray-400' };
-
+    
   if (isLoading) return (
     <div className="flex justify-center py-8">
       <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
@@ -156,8 +136,8 @@ export default function NewMetricsCards({ filters }) {
   return (
     <div className="space-y-6">
 
-      {/* Row 1: Pendentes e Valor em Risco (faturamento e ticket médio ficam em "Desempenho do período") */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Pendentes, Valor em Risco e Giro (faturamento, ticket, canais e mercados ficam nos blocos novos) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
         
         {/* Vendas Pendentes (Consignado) */}
         <button
@@ -187,48 +167,6 @@ export default function NewMetricsCards({ filters }) {
           <p className={`text-2xl font-black ${data.valorEmRisco > 0 ? 'text-red-600' : 'text-gray-900'}`}>{fmt(data.valorEmRisco)}</p>
           <p className="text-xs text-gray-400 mt-1">{data.qtdVencendo} lote(s) vencendo</p>
         </div>
-      </div>
-
-      {/* Row 2: Vendas por Canal + Taxa Conversão + Top Mercados */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-
-        {/* Vendas por Canal */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <BarChart3 className="h-5 w-5 text-blue-500" />
-            <h3 className="font-bold text-gray-900">Vendas por Canal</h3>
-          </div>
-          {Object.keys(data.porCanal).length === 0 ? (
-            <p className="text-sm text-gray-400 text-center py-4">Nenhuma venda no período</p>
-          ) : (
-            <div className="space-y-3">
-              {Object.entries(data.porCanal)
-                .sort((a, b) => b[1].total - a[1].total)
-                .map(([canal, info]) => {
-                  const pct = data.faturamento > 0 ? Math.round((info.total / data.faturamento) * 100) : 0;
-                  return (
-                    <div key={canal}>
-                      <div className="flex items-center justify-between mb-1">
-                        <div className="flex items-center gap-2">
-                          <div className={`w-2.5 h-2.5 rounded-full ${canalColor[canal] || 'bg-gray-400'}`} />
-                          <span className="text-sm font-semibold text-gray-700">{canalLabel[canal] || canal}</span>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-sm font-bold text-gray-900">{fmt(info.total)}</span>
-                          <span className="text-xs text-gray-400 ml-1">
-                            {info.qtd > 0 ? `(${info.qtd} vd.)` : canal === 'MERCADO' ? '(reabastecimento)' : ''}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="w-full bg-gray-100 rounded-full h-1.5">
-                        <div className={`h-1.5 rounded-full ${canalColor[canal] || 'bg-gray-400'}`} style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-        </div>
 
         {/* Taxa de Conversão */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
@@ -256,32 +194,6 @@ export default function NewMetricsCards({ filters }) {
               <span>Em estoque: <strong>{fmtN(data.totalEstoqueBandeja)}</strong></span>
             </div>
           </div>
-        </div>
-
-        {/* Top Mercados */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-          <div className="flex items-center gap-2 mb-4">
-            <Store className="h-5 w-5 text-amber-500" />
-            <h3 className="font-bold text-gray-900">Top Mercados</h3>
-          </div>
-          {data.topMercados.length === 0 ? (
-            <p className="text-sm text-gray-400 text-center py-4">Nenhuma venda em mercados</p>
-          ) : (
-            <div className="space-y-2">
-              {data.topMercados.map((m, i) => (
-                <div key={m.nome} className="flex items-center gap-3">
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-black flex-shrink-0 ${i === 0 ? 'bg-amber-400 text-white' : i === 1 ? 'bg-gray-300 text-gray-700' : 'bg-orange-200 text-orange-700'}`}>
-                    {i + 1}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-gray-800 truncate">{m.nome}</p>
-                    <p className="text-xs text-gray-400">{m.vendaDireta ? 'reabastecimento' : `${m.qtd} venda(s)`}</p>
-                  </div>
-                  <span className="text-sm font-black text-gray-900 flex-shrink-0">{fmt(m.total)}</span>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
       </div>

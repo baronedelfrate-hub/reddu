@@ -5,7 +5,6 @@ import { supabase } from '@/lib/customSupabaseClient';
 import DashboardLayout from '@/components/DashboardLayout';
 import DashboardFilters from '@/components/dashboard/DashboardFilters';
 import AlertasOperacionaisSection from '@/components/dashboard/AlertasOperacionaisSection';
-import ExecutiveSummaryCards from '@/components/dashboard/ExecutiveSummaryCards';
 import ProductRankingTable from '@/components/dashboard/ProductRankingTable';
 import OperationalDashboardCards from '@/components/dashboard/OperationalDashboardCards';
 import OperationalDashboardTables from '@/components/dashboard/OperationalDashboardTables';
@@ -14,6 +13,8 @@ import { LayoutDashboard, Activity, TrendingUp, RefreshCw, DollarSign } from 'lu
 import NewMetricsCards from '@/components/dashboard/NewMetricsCards';
 import { Button } from '@/components/ui/button';
 import DesempenhoPeriodoSection from '@/components/dashboard/DesempenhoPeriodoSection';
+import VendasEProdutosSection from '@/components/dashboard/VendasEProdutosSection';
+import { useDesempenhoFinanceiro } from '@/hooks/useDesempenhoFinanceiro';
 import { periodoAnterior } from '@/utils/periodoAnterior';
 
 export default function DashboardPage() {
@@ -38,6 +39,9 @@ export default function DashboardPage() {
   const [unidadesAnterior, setUnidadesAnterior] = useState(null);
   const [alertasRefresh, setAlertasRefresh] = useState(0);
   const [error, setError] = useState(null);
+  const { fin, carregando: carregandoFin, erro: erroFin } = useDesempenhoFinanceiro(
+    empresaId, filters.dataInicio, filters.dataFim, alertasRefresh,
+  );
 
   // Totais de unidades (produzido / vendido) e ranking por produto de um período.
   // Usado para o período selecionado e para o período anterior (comparação).
@@ -279,13 +283,22 @@ export default function DashboardPage() {
           </div>
 
           <DesempenhoPeriodoSection
-            empresaId={empresaId}
             filters={filters}
+            fin={fin}
+            carregandoFin={carregandoFin}
+            erroFin={erroFin}
             summaryData={summaryData}
             rankingData={rankingData}
             unidadesAnterior={unidadesAnterior}
             isLoadingUnidades={isLoading}
-            refreshKey={alertasRefresh}
+          />
+
+          <VendasEProdutosSection
+            fin={fin}
+            carregando={carregandoFin}
+            summaryData={summaryData}
+            rankingData={rankingData}
+            isLoadingUnidades={isLoading}
           />
 
           <section className="bg-slate-50 border border-slate-200 rounded-2xl p-6 shadow-inner">
@@ -296,12 +309,6 @@ export default function DashboardPage() {
                 Período Selecionado
               </span>
             </div>
-            
-            <ExecutiveSummaryCards 
-              data={summaryData} 
-              isLoading={isLoading} 
-              error={error} 
-            />
             
             <ProductRankingTable 
               data={rankingData} 
