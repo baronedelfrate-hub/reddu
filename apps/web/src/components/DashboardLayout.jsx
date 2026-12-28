@@ -936,7 +936,6 @@ export default function DashboardLayout({ children }) {
               <ResumoPedidosHeader compacto empresaId={empresaId} podePedidos={itemLiberado('/dashboard/cardapio/pedidos')} podeAgendados={itemLiberado('/dashboard/pedidos-agendados')} />
               <StatusRapidoBar />
               {isSuperAdmin && <ClaudeSaldoBadge />}
-              {isSuperAdmin && <ClaudeSaldoBadge />}
             {itemLiberado('/dashboard/whatsapp/conversas') && <WhatsappAtalho empresaId={empresaId} />}
               <AlertsBell empresaId={empresaId} />
             </div>
@@ -948,6 +947,7 @@ export default function DashboardLayout({ children }) {
           <header className="hidden lg:flex items-center justify-end gap-3 bg-white border-b border-gray-200 px-6 py-2 shrink-0 min-h-[52px] w-full">
             <ResumoPedidosHeader empresaId={empresaId} podePedidos={itemLiberado('/dashboard/cardapio/pedidos')} podeAgendados={itemLiberado('/dashboard/pedidos-agendados')} />
             <StatusRapidoBar />
+            {isSuperAdmin && <ClaudeSaldoBadge />}
             {itemLiberado('/dashboard/whatsapp/conversas') && <WhatsappAtalho empresaId={empresaId} />}
             <AlertsBell empresaId={empresaId} />
           </header>
