@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { calcularFaturamentoPeriodo } from '@/utils/dashboardFaturamento';
 import { periodoAnterior, formatarDataCurta } from '@/utils/periodoAnterior';
 
 const fmtBRL = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
@@ -65,37 +64,11 @@ function CartaoKpi({ titulo, cor, children, rodape, barras, onClick, dica }) {
 }
 
 export default function DesempenhoPeriodoSection({
-  empresaId, filters, summaryData, rankingData = [], unidadesAnterior, isLoadingUnidades, refreshKey = 0,
+  filters, fin, carregandoFin, erroFin, summaryData, rankingData = [], unidadesAnterior, isLoadingUnidades,
 }) {
-  const [fin, setFin] = useState(null); // { atual, anterior }
-  const [carregandoFin, setCarregandoFin] = useState(true);
-  const [erroFin, setErroFin] = useState(null);
   const [mostrarProduzido, setMostrarProduzido] = useState(false);
 
   const ant = periodoAnterior(filters.dataInicio, filters.dataFim);
-
-  useEffect(() => {
-    if (!empresaId || !filters?.dataInicio || !filters?.dataFim) return undefined;
-    let cancelado = false;
-    (async () => {
-      setCarregandoFin(true);
-      setErroFin(null);
-      try {
-        const periodo = periodoAnterior(filters.dataInicio, filters.dataFim);
-        const [atual, anterior] = await Promise.all([
-          calcularFaturamentoPeriodo(empresaId, filters.dataInicio, filters.dataFim),
-          calcularFaturamentoPeriodo(empresaId, periodo.dataInicio, periodo.dataFim),
-        ]);
-        if (!cancelado) setFin({ atual, anterior });
-      } catch (err) {
-        console.error('Erro ao calcular desempenho do período:', err);
-        if (!cancelado) { setErroFin(err.message || 'erro'); setFin(null); }
-      } finally {
-        if (!cancelado) setCarregandoFin(false);
-      }
-    })();
-    return () => { cancelado = true; };
-  }, [empresaId, filters.dataInicio, filters.dataFim, refreshKey]);
 
   const produzido = Number(summaryData?.total_produzido || 0);
   const vendido = Number(summaryData?.total_vendido || 0);

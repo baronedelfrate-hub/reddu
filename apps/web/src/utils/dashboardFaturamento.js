@@ -135,8 +135,24 @@ export async function calcularFaturamentoPeriodo(empresaId, dataInicio, dataFim)
     porCanal['EVENTOS'] = { qtd: (eventosRealizados || []).length, total: totalEventosRealizados };
   }
 
+  // Top mercados (canal MERCADO) — Consignado usa o vendido já confirmado;
+  // Venda Direta usa o reabastecimento líquido.
+  const mercadoMap = {};
+  vendasConfirmadas.filter(v => v.canal_venda === 'MERCADO').forEach(v => {
+    const nome = v.cliente_referencia || 'Desconhecido';
+    if (!mercadoMap[nome]) mercadoMap[nome] = { nome, total: 0, qtd: 0 };
+    mercadoMap[nome].total += Number(v.total_final || 0);
+    mercadoMap[nome].qtd++;
+  });
+  Object.entries(reabLiquidoPorNome).forEach(([nome, valor]) => {
+    if (!mercadoMap[nome]) mercadoMap[nome] = { nome, total: 0, qtd: 0 };
+    mercadoMap[nome].total += valor;
+    mercadoMap[nome].vendaDireta = true;
+  });
+  const topMercados = Object.values(mercadoMap).sort((a, b) => b.total - a.total).slice(0, 5);
+
   return {
-    faturamento, ticketMedio, porCanal, vendasArr, vendasConfirmadas,
+    faturamento, ticketMedio, porCanal, vendasArr, vendasConfirmadas, topMercados,
     modeloNegocioPorNome, reabLiquidoPorNome, qtdVendasConfirmadas: vendasConfirmadas.length,
   };
 }
