@@ -61,6 +61,36 @@ function imagemPermitida(url: unknown, supabaseUrl: string, empresaId: string): 
   return resto.length > 0 && !/(^|\/)\.\.(\/|$)/.test(resto) && !/%2e%2e|%2f|%5c/i.test(resto);
 }
 
+// Horário de Brasília (America/Sao_Paulo) em minutos desde 00:00.
+function minutosAgoraBrasilia(): number {
+  const partes = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date());
+  const h = Number(partes.find((p) => p.type === 'hour')?.value ?? 0) % 24;
+  const m = Number(partes.find((p) => p.type === 'minute')?.value ?? 0);
+  return h * 60 + m;
+}
+
+function paraMinutos(hora: unknown): number | null {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hora ?? ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+// Retorna o motivo para esperar (início agendado ou fora da janela de envio), ou null se pode enviar agora.
+function motivoEsperar(campanha: Record<string, unknown>): string | null {
+  if (campanha.agendada_para && Date.now() < new Date(String(campanha.agendada_para)).getTime()) {
+    return 'aguardando início agendado';
+  }
+  const ini = paraMinutos(campanha.janela_inicio);
+  const fim = paraMinutos(campanha.janela_fim);
+  if (ini !== null && fim !== null && ini !== fim) {
+    const agora = minutosAgoraBrasilia();
+    const dentro = ini < fim ? agora >= ini && agora < fim : agora >= ini || agora < fim;
+    if (!dentro) return 'fora da janela de envio';
+  }
+  return null;
+}
+
 Deno.serve(async (req) => {
   try {
     const cronSecret = Deno.env.get('WHATSAPP_CAMPAIGN_CRON_SECRET');
@@ -97,6 +127,12 @@ Deno.serve(async (req) => {
     const resultados: Record<string, unknown> = {};
 
     for (const campanha of campanhas) {
+      const esperar = motivoEsperar(campanha);
+      if (esperar) {
+        resultados[campanha.id] = { skipped: esperar };
+        continue;
+      }
+
       // Configuração da instância dessa empresa
       const { data: config } = await serviceClient
         .from('whatsapp_configuracoes')
