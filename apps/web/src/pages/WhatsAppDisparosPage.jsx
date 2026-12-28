@@ -140,6 +140,8 @@ export default function WhatsAppDisparosPage() {
   const [imagemArquivo, setImagemArquivo] = useState(null);
   const [imagemPreview, setImagemPreview] = useState(null);
   const [mensagensPorMinuto, setMensagensPorMinuto] = useState(8);
+  // Texto digitado no campo: pode ficar vazio enquanto a pessoa digita; o valor válido (1 a 30) vai para mensagensPorMinuto.
+  const [taxaTexto, setTaxaTexto] = useState('8');
   const [contatosImportados, setContatosImportados] = useState([]);
   const [colunasDetectadas, setColunasDetectadas] = useState([]);
   const [isImportando, setIsImportando] = useState(false);
@@ -234,6 +236,7 @@ export default function WhatsAppDisparosPage() {
     setImagemArquivo(null);
     setImagemPreview(null);
     setMensagensPorMinuto(8);
+    setTaxaTexto('8');
     setContatosImportados([]);
     setColunasDetectadas([]);
     setErroImportacao(null);
@@ -1148,15 +1151,25 @@ export default function WhatsAppDisparosPage() {
                   </Label>
                   <Input
                     id="taxa"
-                    type="number"
-                    min={1}
-                    max={30}
-                    value={mensagensPorMinuto}
-                    onChange={(e) => setMensagensPorMinuto(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+                    type="text"
+                    inputMode="numeric"
+                    value={taxaTexto}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      const texto = e.target.value.replace(/\D/g, '').slice(0, 2);
+                      setTaxaTexto(texto);
+                      const n = Number(texto);
+                      if (n >= 1) setMensagensPorMinuto(Math.min(30, n));
+                    }}
+                    onBlur={() => {
+                      const n = Math.max(1, Math.min(30, Number(taxaTexto) || mensagensPorMinuto || 1));
+                      setMensagensPorMinuto(n);
+                      setTaxaTexto(String(n));
+                    }}
                     className="bg-white text-gray-900 border-gray-300 w-32"
                   />
                   <p className="text-xs text-gray-500">
-                    Recomendado: entre 5 e 15. Valores altos aumentam o risco de bloqueio do número.
+                    Recomendado: entre 5 e 15 (para listas grandes, de 3 a 5). Valores altos aumentam o risco de bloqueio do número.
                   </p>
                 </div>
 
