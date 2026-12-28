@@ -27,9 +27,23 @@ function aguardar(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Primeiro nome para a saudação: ignora emojis/símbolos nas pontas (~, ., ✨), apelidos com números ou e-mail
+// e iniciais soltas; se não sobrar um nome de verdade, usa "cliente".
+function primeiroNomeSeguro(nome: string | null): string {
+  for (const pedaco of String(nome ?? '').trim().split(/\s+/)) {
+    const limpo = pedaco.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+    if (!limpo) continue; // só símbolos/emojis
+    if (/[\d@_/&]/.test(pedaco)) return 'cliente'; // apelido, e-mail ou telefone
+    if (!/^\p{L}[\p{L}'’-]+$/u.test(limpo)) continue; // inicial solta (1 letra)
+    if (limpo === limpo.toLowerCase()) return limpo[0].toUpperCase() + limpo.slice(1);
+    if (limpo.length > 3 && limpo === limpo.toUpperCase()) return limpo[0] + limpo.slice(1).toLowerCase();
+    return limpo;
+  }
+  return 'cliente';
+}
+
 function resolverMensagem(template: string, nome: string | null, variaveis: Record<string, unknown> | null): string {
-  const nomeSeguro = nome?.trim() || 'cliente';
-  const primeiroNome = nomeSeguro.split(' ')[0];
+  const primeiroNome = primeiroNomeSeguro(nome);
   let texto = template.replaceAll('{nome}', primeiroNome);
   if (variaveis) {
     for (const [chave, valor] of Object.entries(variaveis)) {
