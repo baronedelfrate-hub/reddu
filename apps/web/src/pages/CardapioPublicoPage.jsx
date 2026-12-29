@@ -1,5 +1,6 @@
 import LinhaDoTempoPedido from '@/components/cardapio/LinhaDoTempoPedido';
 import MascoteCoxinha from '@/components/cardapio/MascoteCoxinha';
+import AvisoSoPix from '@/components/cardapio/AvisoSoPix';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useParams } from 'react-router-dom';
@@ -3624,6 +3625,16 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
           </button>
         </div>
       </nav>
+
+      {/* Aviso temporário "só PIX" (liga/desliga em cardapio_config.aviso_so_pix); não aparece no balcão */}
+      {!modoBalcao && (
+        <AvisoSoPix
+          ativo={empresa?.cardapio_config?.aviso_so_pix === true}
+          whatsapp={whatsapp}
+          empresaId={empresa?.id}
+          nomeLoja={empresa?.nome}
+        />
+      )}
 
       {/* Customizador de combo: distribuir o total entre os sabores */}
       <Dialog open={!!comboItemAberto} onOpenChange={(open) => !open && fecharCombo()}>
