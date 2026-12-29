@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 
 // Mascote da Tô Coxinha desenhado em SVG, uma expressão por etapa do pedido.
-// estado: recebido | confirmado | preparando | pronto | entregue | cancelado
+// estado: recebido | confirmado | preparando | pronto | entregue | cancelado | aviso
 // Aproximação feita a partir da logomarca: quando houver a arte original, é só trocar este arquivo.
 const TRACO = '#6b3410';
 const OLHO = '#2b1608';
@@ -70,6 +70,13 @@ const ROSTOS = {
       <Boca cheia />
     </>
   ),
+  aviso: (
+    <>
+      <OlhoAberto cx={47} /><OlhoAberto cx={73} />
+      <path d="M38 69 L55 72 M82 69 L65 72" stroke={TRACO} strokeWidth="3" strokeLinecap="round" fill="none" />
+      <Boca />
+    </>
+  ),
 };
 
 const PROPS = {
@@ -115,6 +122,17 @@ const PROPS = {
     <>
       <path d="M92 98 L98 104" stroke={BRACO} strokeWidth="5.5" strokeLinecap="round" />
       <circle cx="99" cy="105" r="5.2" fill={MAO} stroke={TRACO} strokeWidth="1.6" />
+    </>
+  ),
+  aviso: (
+    <>
+      <path d="M92 92 L101 82" stroke={BRACO} strokeWidth="5.5" strokeLinecap="round" />
+      <circle cx="103" cy="78" r="6.5" fill={MAO} stroke={TRACO} strokeWidth="1.6" />
+      <circle cx="99" cy="72" r="3.2" fill="none" stroke={TRACO} strokeWidth="1.8" />
+      <path d="M105 70 l2 -8 M109 73 l4 -7 M110 78 l5 -4" stroke={MAO} strokeWidth="3.2" strokeLinecap="round" />
+      <circle cx="108" cy="46" r="11" fill="#f59e0b" stroke="#fff" strokeWidth="2.4" />
+      <path d="M108 40 v8" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="108" cy="52" r="1.8" fill="#fff" />
     </>
   ),
   entregue: (
