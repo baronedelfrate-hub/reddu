@@ -73,8 +73,8 @@ const ROSTOS = {
   aviso: (
     <>
       <OlhoAberto cx={47} /><OlhoAberto cx={73} />
-      <path d="M38 69 L55 72 M82 69 L65 72" stroke={TRACO} strokeWidth="3" strokeLinecap="round" fill="none" />
-      <Boca />
+      <path d="M38 66 L56 65 M82 66 L64 65" stroke={TRACO} strokeWidth="4" strokeLinecap="round" fill="none" />
+      <Boca cheia />
     </>
   ),
 };
@@ -126,13 +126,12 @@ const PROPS = {
   ),
   aviso: (
     <>
-      <path d="M92 92 L101 82" stroke={BRACO} strokeWidth="5.5" strokeLinecap="round" />
-      <circle cx="103" cy="78" r="6.5" fill={MAO} stroke={TRACO} strokeWidth="1.6" />
-      <circle cx="99" cy="72" r="3.2" fill="none" stroke={TRACO} strokeWidth="1.8" />
-      <path d="M105 70 l2 -8 M109 73 l4 -7 M110 78 l5 -4" stroke={MAO} strokeWidth="3.2" strokeLinecap="round" />
-      <circle cx="108" cy="46" r="11" fill="#f59e0b" stroke="#fff" strokeWidth="2.4" />
-      <path d="M108 40 v8" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="108" cy="52" r="1.8" fill="#fff" />
+      <path d="M92 98 L100 92" stroke={BRACO} strokeWidth="5.5" strokeLinecap="round" />
+      <rect x="94" y="84" width="14" height="14" rx="6" fill={MAO} stroke={TRACO} strokeWidth="1.6" />
+      <rect x="97" y="70" width="7" height="17" rx="3.5" fill={MAO} stroke={TRACO} strokeWidth="1.6" />
+      <circle cx="20" cy="50" r="10" fill="#f59e0b" stroke="#fff" strokeWidth="2.4" />
+      <path d="M20 44.5 v7" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="20" cy="56" r="1.7" fill="#fff" />
     </>
   ),
   entregue: (
@@ -168,8 +167,12 @@ export default function MascoteCoxinha({ estado = 'recebido', className = '', st
         fill={`url(#${gradId})`} stroke={TRACO} strokeWidth="2.4" strokeLinejoin="round"
       />
       <path d="M32 98 C28 90 28 80 34 70" fill="none" stroke="#fff" strokeOpacity=".4" strokeWidth="4.5" strokeLinecap="round" />
-      <ellipse cx="36" cy="92" rx="6" ry="3.6" fill="#ef6b5b" opacity=".55" />
-      <ellipse cx="84" cy="92" rx="6" ry="3.6" fill="#ef6b5b" opacity=".55" />
+      {estado !== 'aviso' && (
+        <>
+          <ellipse cx="36" cy="92" rx="6" ry="3.6" fill="#ef6b5b" opacity=".55" />
+          <ellipse cx="84" cy="92" rx="6" ry="3.6" fill="#ef6b5b" opacity=".55" />
+        </>
+      )}
       {ROSTOS[estado]}
       {PROPS[estado]}
       {cozinhando ? (
