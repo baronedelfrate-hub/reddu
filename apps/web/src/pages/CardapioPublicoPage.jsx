@@ -1,6 +1,7 @@
 import LinhaDoTempoPedido from '@/components/cardapio/LinhaDoTempoPedido';
 import MascoteCoxinha from '@/components/cardapio/MascoteCoxinha';
 import AvisoSoPix from '@/components/cardapio/AvisoSoPix';
+import PesquisaExperiencia from '@/components/cardapio/PesquisaExperiencia';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useParams } from 'react-router-dom';
@@ -2885,6 +2886,9 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
             {empresa.nome} vai confirmar seu pedido em breve.
             {whatsapp && ' Se precisar, chame no WhatsApp.'}
           </p>
+        )}
+        {!modoBalcao && pedidoConfirmado.id && (
+          <PesquisaExperiencia pedidoId={pedidoConfirmado.id} empresaId={empresa?.id} supabase={supabase} />
         )}
         {modoBalcao && (
           <Button className="mt-4 w-full max-w-xs" style={{ backgroundColor: corCapa || '#dc2626' }} onClick={() => setPedidoConfirmado(null)}>
