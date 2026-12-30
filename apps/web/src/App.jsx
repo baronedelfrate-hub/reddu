@@ -97,6 +97,7 @@ import PedidosCardapioPage from './pages/PedidosCardapioPage';
 import PedidosAgendadosPage from './pages/PedidosAgendadosPage';
 import CuponsCardapioPage from './pages/CuponsCardapioPage';
 import ClientesCardapioPage from './pages/ClientesCardapioPage';
+import PesquisaExperienciaPage from './pages/PesquisaExperienciaPage';
 import RelatoriosCardapioPage from './pages/RelatoriosCardapioPage';
 import SaudeEstoquePage from './pages/SaudeEstoquePage';
 import EtiquetaNutricionalPage from './pages/EtiquetaNutricionalPage';
@@ -152,6 +153,7 @@ function App() {
             <Route path="/dashboard/cardapio/relatorios/:aba" element={<ProtectedRoute><RelatoriosCardapioPage /></ProtectedRoute>} />
             <Route path="/dashboard/cardapio/cupons" element={<ProtectedRoute><CuponsCardapioPage /></ProtectedRoute>} />
             <Route path="/dashboard/cardapio/clientes" element={<ProtectedRoute><ClientesCardapioPage /></ProtectedRoute>} />
+            <Route path="/dashboard/cardapio/pesquisa" element={<ProtectedRoute><PesquisaExperienciaPage /></ProtectedRoute>} />
             <Route path="/dashboard/lotes" element={<ProtectedRoute><LotesPage /></ProtectedRoute>} />
             <Route path="/dashboard/etiquetas-lote" element={<ProtectedRoute><EtiquetasLotePage /></ProtectedRoute>} />
             <Route path="/dashboard/pdv" element={<ProtectedRoute><PDVPage /></ProtectedRoute>} />

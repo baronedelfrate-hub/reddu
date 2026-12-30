@@ -23,7 +23,7 @@ import {
   BarChart3, Truck, Lock, ChevronDown, ChevronRight, ClipboardList, Printer, Settings2, Store,
   Zap, ChevronLeft, ShieldAlert, Smartphone, Activity, Building2, Clock, ScanBarcode, CheckSquare,
   Receipt, Calendar, ClipboardCheck, TrendingUp, Sparkles, MessageCircle, Send, AlertCircle, Search,
-  UtensilsCrossed, ShoppingBag, Tag, UserCog, Landmark, Scale, Bike, CreditCard, Wallet, CalendarClock, Coins, FileCheck, Megaphone
+  UtensilsCrossed, ShoppingBag, Tag, UserCog, Landmark, Scale, Bike, CreditCard, Wallet, CalendarClock, Coins, FileCheck, Megaphone, Smile
 } from 'lucide-react';
 
 // ─── Símbolo Reddu (três pontos conectados) ─────────────────────────────────
@@ -444,6 +444,7 @@ export default function DashboardLayout({ children }) {
             { name: 'Cupons de Desconto', href: '/dashboard/cardapio/cupons', icon: Tag },
             { name: 'Cashback', href: '/dashboard/cardapio/cashback', icon: Coins },
             { name: 'Clientes', href: '/dashboard/cardapio/clientes', icon: Users },
+            { name: 'Pesquisa de experiência', href: '/dashboard/cardapio/pesquisa', icon: Smile },
             { name: 'Loja & Publicação', href: '/dashboard/cardapio', icon: Store },
             { name: 'Entrega & Horários', href: '/dashboard/cardapio/entrega', icon: Bike },
             { name: 'Pagamento Online', href: '/dashboard/cardapio/pagamento', icon: CreditCard },
