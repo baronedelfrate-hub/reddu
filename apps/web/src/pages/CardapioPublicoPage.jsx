@@ -1862,6 +1862,13 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
   const cartCount = cart.reduce((sum, c) => sum + c.quantidade, 0);
 
   const whatsapp = empresa?.cardapio_config?.whatsapp;
+  // Loja em modo "só retirada" (cardapio_config.somente_retirada): o cliente do cardápio online não vê a opção de entrega. Balcão não é afetado.
+  const somenteRetirada = !modoBalcao && empresa?.cardapio_config?.somente_retirada === true;
+  useEffect(() => {
+    if (!somenteRetirada) return;
+    setReceberSel('retirada'); setEnderecoIdx(null); setTaxaEntregaInfo(null); setReceberEscolhido(true);
+    setForm((f) => (f.tipo_entrega === 'retirada' ? f : { ...f, tipo_entrega: 'retirada' }));
+  }, [somenteRetirada]);
   const mensagemTopo = empresa?.cardapio_config?.mensagem_topo;
   const corCapa = empresa?.cardapio_config?.cor_capa || null;
   const capaUrl = empresa?.cardapio_config?.capa_url || null;
@@ -4281,6 +4288,12 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
                 selecionada={receberSel === 'retirada'}
                 onClick={() => { setReceberSel('retirada'); setEnderecoIdx(null); setForm((f) => ({ ...f, tipo_entrega: 'retirada' })); setTaxaEntregaInfo(null); setReceberEscolhido(true); setSecaoAberta(null); }}
               />
+              {somenteRetirada && (
+                <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="aviso-so-retirada">
+                  No momento atendemos somente com retirada no local.
+                </p>
+              )}
+              {!somenteRetirada && (
               <OpcaoCheckout
                 cor={cor} icone={<Home className="h-5 w-5" />} titulo="Receber em casa"
                 subtitulo={tempoTexto('entrega') || 'Calculamos o frete pelo endereço'}
@@ -4290,6 +4303,7 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
                   setReceberSel('entrega'); setForm((f) => ({ ...f, tipo_entrega: 'entrega' })); setReceberEscolhido(false);
                 }}
               />
+              )}
               {receberSel === 'entrega' && enderecosCliente.length > 0 && (
                 <div className="pt-1 space-y-2">
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Meus endereços</p>

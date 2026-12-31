@@ -40,6 +40,8 @@ export default function CardapioEntregaPage() {
   const [agendamentoAtivo, setAgendamentoAtivo] = useState(false);
   const [antecedenciaHoras, setAntecedenciaHoras] = useState('24');
   const [savingAgendamento, setSavingAgendamento] = useState(false);
+  const [somenteRetirada, setSomenteRetirada] = useState(false);
+  const [savingRetirada, setSavingRetirada] = useState(false);
 
   const [horarios, setHorarios] = useState(
     DIAS_SEMANA.map((_, i) => ({ dia: i, ativo: i !== 0, abertura: '08:00', fechamento: '18:00' }))
@@ -65,6 +67,7 @@ export default function CardapioEntregaPage() {
       setTempoRetiradaMax(tempoPreparo.retirada_max != null ? String(tempoPreparo.retirada_max) : '');
       setTempoEntregaMin(tempoPreparo.entrega_min != null ? String(tempoPreparo.entrega_min) : '');
       setTempoEntregaMax(tempoPreparo.entrega_max != null ? String(tempoPreparo.entrega_max) : '');
+      setSomenteRetirada(config.somente_retirada === true);
       setAgendamentoAtivo(!!config.agendamento_ativo);
       setAntecedenciaHoras(String(config.antecedencia_minima_horas ?? 24));
       const horariosConfig = config.horarios;
@@ -149,6 +152,22 @@ export default function CardapioEntregaPage() {
     }
   };
 
+  const handleSaveSomenteRetirada = async (novo) => {
+    setSavingRetirada(true);
+    try {
+      const novoConfig = { ...(empresa?.cardapio_config || {}), somente_retirada: novo };
+      const { error } = await supabase.from('empresas').update({ cardapio_config: novoConfig }).eq('id', empresaId);
+      if (error) throw error;
+      setEmpresa((prev) => ({ ...prev, cardapio_config: novoConfig }));
+      setSomenteRetirada(novo);
+      toast({ title: novo ? 'Cardápio agora só com retirada' : 'Entrega e retirada liberadas' });
+    } catch (error) {
+      toast({ title: 'Erro ao salvar', description: error.message, variant: 'destructive' });
+    } finally {
+      setSavingRetirada(false);
+    }
+  };
+
   const handleSaveAgendamento = async (novoAtivo) => {
     const horas = parseFloat(antecedenciaHoras);
     if (novoAtivo && (isNaN(horas) || horas < 0)) {
@@ -206,6 +225,22 @@ export default function CardapioEntregaPage() {
             <Bike className="h-6 w-6" /> Entrega & Horários
           </h1>
           <p className="text-gray-500 text-sm">Taxa por distância, previsão de tempo, agendamento e horário de atendimento.</p>
+        </div>
+
+        {/* Config: formas de receber (entrega e retirada, ou só retirada) */}
+        <div className="bg-white rounded-xl border p-4 space-y-3" data-testid="config-somente-retirada">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <Label className="text-gray-900 font-medium">Somente retirada</Label>
+              <p className="text-sm text-gray-500">
+                Ligado: o cliente só vê "Buscar o pedido" no cardápio online (a entrega some). Desligado: entrega e retirada.
+              </p>
+            </div>
+            <Switch checked={somenteRetirada} onCheckedChange={handleSaveSomenteRetirada} disabled={savingRetirada} />
+          </div>
+          <p className={`text-xs rounded-lg px-2 py-1.5 w-fit ${somenteRetirada ? 'bg-amber-50 border border-amber-200 text-amber-800' : 'bg-gray-50 border text-gray-500'}`}>
+            Agora o cardápio oferece: <strong>{somenteRetirada ? 'somente retirada' : 'entrega e retirada'}</strong>. Não afeta pedidos já feitos nem o PDV de balcão.
+          </p>
         </div>
 
         {/* Config: taxa de entrega por distância */}
