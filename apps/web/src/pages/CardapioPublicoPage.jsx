@@ -1961,7 +1961,14 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
     }
     return null;
   })();
-  const minDataAgendamento = new Date(Date.now() + antecedenciaHoras * 60 * 60 * 1000);
+  // Loja fechada pelo botão do painel ("só por hoje"): nem agendar para hoje, só a partir de amanhã (o balcão não é afetado).
+  const fechadaPorHoje = !modoBalcao && lojaStatusManual === 'fechada';
+  const minDataAgendamento = (() => {
+    const min = new Date(Date.now() + antecedenciaHoras * 60 * 60 * 1000);
+    if (!fechadaPorHoje) return min;
+    const amanha = new Date(); amanha.setHours(24, 0, 0, 0);
+    return min > amanha ? min : amanha;
+  })();
 
   // Se a loja estiver fechada agora e agendamento estiver ativo, já sugere agendar
   useEffect(() => {
@@ -2407,6 +2414,10 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
     }
     if (form.quando === 'agendar' && !form.dataAgendamento) {
       toast({ title: 'Escolha a data e hora do agendamento', variant: 'destructive' });
+      return;
+    }
+    if (fechadaPorHoje && form.quando === 'agendar' && form.dataAgendamento && new Date(form.dataAgendamento) < minDataAgendamento) {
+      toast({ title: 'Loja fechada por hoje', description: 'Escolha um dia a partir de amanhã para agendar.', variant: 'destructive' });
       return;
     }
     if (!modoBalcao && form.quando === 'agendar' && horariosConfig) {
@@ -3001,8 +3012,10 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
             )}
             {lojaFechadaAviso && (
               <div role="status" className="bg-amber-50 border-y border-amber-200 text-amber-900 text-center px-4 py-2 text-sm leading-snug">
-                <b>Loja fechada agora</b>
-                {agendamentoAtivo && <> — aceitamos <b>pedidos agendados</b>. Faça já o seu!</>}
+                <b>{fechadaPorHoje ? 'Loja fechada por hoje' : 'Loja fechada agora'}</b>
+                {agendamentoAtivo && (fechadaPorHoje
+                  ? <> — você pode <b>agendar para outro dia</b>.</>
+                  : <> — aceitamos <b>pedidos agendados</b>. Faça já o seu!</>)}
               </div>
             )}
           </header>
@@ -3214,7 +3227,7 @@ export default function CardapioPublicoPage({ modoBalcao = false, slugOverride =
           <div className="p-3 space-y-3">
             {agendamentoAtivo && !lojaAbertaAgora && (
               <div className="bg-red-50 text-red-700 text-sm text-center py-2 px-4 rounded-lg">
-                Loja fechada agora — só aceitamos pedidos agendados.
+                {fechadaPorHoje ? 'Loja fechada por hoje — só aceitamos pedidos agendados a partir de amanhã.' : 'Loja fechada agora — só aceitamos pedidos agendados.'}
               </div>
             )}
             {horariosConfig && (
